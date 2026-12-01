@@ -288,6 +288,37 @@ html[data-tema="oscuro"] .gv-cab b{filter:brightness(1.6)}
 .barra-atras button{border:1px solid var(--linea);background:var(--tarjeta);color:var(--tinta);font:600 15px Inter,sans-serif;
   padding:8px 16px 8px 12px;border-radius:999px;box-shadow:var(--sombra);display:inline-flex;align-items:center;gap:4px;min-height:40px}
 .barra-atras button:active{transform:scale(.97)}
+/* Cómo ver los productos: lista · mini · normal · grande (lo elige cada quien) */
+.ver-como{display:flex;align-items:center;gap:6px;margin:0 0 10px;flex-wrap:wrap}
+.ver-como span{font-size:12.5px;color:var(--tinta-2);font-weight:600}
+.ver-como .seg{display:inline-flex;border:1px solid var(--linea);border-radius:999px;overflow:hidden;background:var(--campo)}
+.ver-como .seg button{border:0;background:none;color:var(--tinta-2);font:600 12.5px Inter,sans-serif;padding:7px 11px;display:flex;align-items:center;gap:4px}
+.ver-como .seg button+button{border-left:1px solid var(--linea)}
+.ver-como .seg button[aria-pressed="true"]{background:var(--noche);color:#fff}
+html[data-tema="oscuro"] .ver-como .seg button[aria-pressed="true"]{background:var(--verde);color:#04130B}
+/* MINI: muchas por pantalla */
+html[data-vprod="mini"] .rejilla{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:9px}
+html[data-vprod="mini"] .pieza .cuerpo{padding:8px 9px 10px;gap:5px;font-size:13px}
+html[data-vprod="mini"] .pieza .titulo{font-size:13.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+html[data-vprod="mini"] .pieza .cuerpo > p,html[data-vprod="mini"] .pieza .cuerpo > .tenue{display:none}
+html[data-vprod="mini"] .pieza .precio{font-size:20px}
+html[data-vprod="mini"] .pieza .sello{font-size:11px;padding:2px 7px}
+html[data-vprod="mini"] .pieza .stepper input{width:34px}
+html[data-vprod="mini"] .pieza .fila{flex-wrap:wrap}
+/* GRANDE: una por renglón en celular, fotos grandes */
+html[data-vprod="grande"] .rejilla{grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:16px}
+html[data-vprod="grande"] .pieza .lienzo{aspect-ratio:1/1}
+html[data-vprod="grande"] .pieza .titulo{font-size:18px}
+/* LISTA: foto chica a la izquierda */
+html[data-vprod="lista"] .rejilla{grid-template-columns:1fr;gap:8px}
+html[data-vprod="lista"] .pieza{flex-direction:row;align-items:stretch}
+html[data-vprod="lista"] .pieza .lienzo{width:112px;min-width:112px;aspect-ratio:auto;min-height:112px;flex:none}
+html[data-vprod="lista"] .pieza .lienzo .cinta{font-size:9.5px;top:5px;left:5px}
+html[data-vprod="lista"] .pieza .cuerpo{padding:9px 11px;gap:5px;min-width:0}
+html[data-vprod="lista"] .pieza .cuerpo > p{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin:0;font-size:13px}
+html[data-vprod="lista"] .pieza .precio{font-size:21px}
+html[data-vprod="lista"] .grupo-venta .pieza{border-top:0;border-left:5px solid var(--gv)}
+@media (min-width:700px){html[data-vprod="lista"] .pieza .lienzo{width:150px;min-width:150px}}
 .ticket-img{display:block;width:100%;max-width:400px;margin:0 auto;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.18);border:1px solid var(--linea)}
 .ticket .lin{display:flex;justify-content:space-between;gap:10px;font-family:Inter,sans-serif;font-size:14px;padding:3px 0}
 .ticket .corte{border-top:2px dashed var(--linea);margin-top:12px;padding-top:12px}
@@ -629,7 +660,30 @@ window.addEventListener("popstate", ev => {
   histPoner({ t: "v", v: E.vista });
   aviso("Presiona atrás otra vez para salir de la app");
 });
-function vistaInicio() { return E.yo ? (yoSoyPosLocal() ? "pos" : { cliente: "bodega", vendedor: "publicar", admin: "resumen" }[E.yo.rol]) : ""; }
+/* Selector "Ver como" arriba de cualquier lista de productos */
+const VPROD = [["lista", "☰", "Lista"], ["mini", "▦", "Mini"], ["normal", "▣", "Normal"], ["grande", "⬛", "Grande"]];
+function vprodActual() { try { return localStorage.getItem("izma_vprod") || "normal"; } catch { return "normal"; } }
+function aplicarVprod(m) {
+  if (m) { try { localStorage.setItem("izma_vprod", m); } catch { } } else m = vprodActual();
+  document.documentElement.setAttribute("data-vprod", m);
+  $$("[data-vprod-pon]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.vprodPon === m)));
+}
+function ponerVerComo() {
+  const v = $("#vista"); if (!v || v.querySelector(".ver-como")) return;
+  const primera = v.querySelector(".ventas-chips") || v.querySelector(".rejilla");
+  if (!primera || !primera.closest("#vista") || !v.querySelector(".rejilla .pieza")) return;
+  const m = vprodActual();
+  primera.insertAdjacentHTML("beforebegin", '<div class="ver-como"><span>Ver:</span><div class="seg">' +
+    VPROD.map(([k, i, t]) => '<button type="button" data-vprod-pon="' + k + '" aria-pressed="' + (k === m) + '" title="' + t + '">' + i + " " + t + "</button>").join("") + "</div></div>");
+}
+document.addEventListener("click", e => { const b = e.target.closest("[data-vprod-pon]"); if (b) aplicarVprod(b.dataset.vprodPon); });
+aplicarVprod();
+function vistaInicio() {
+  if (!E.yo) return "";
+  if (yoSoyPosLocal()) return "pos";
+  if (E.yo.rol === "vendedor") { const p = permisosVend(E.yo.id); return p.subir ? "publicar" : (menuDe()[0] || ["cuenta"])[0]; }
+  return { cliente: "bodega", admin: "resumen" }[E.yo.rol];
+}
 function atras() {
   if ($("#capa").classList.contains("abierta") && !E.forzandoPin) { cerrarHoja(); return; }
   const st = history.state || {};
@@ -2514,6 +2568,44 @@ const LOCAL = {
     exige(p_token, ["admin", "vendedor"]);
     return { ok: true, items: (BD.apartado_tallas || []).filter(t => t.estado === "confirmado") };
   },
+  vend_solicitar({ p_token, p_items, p_nota }) {
+    const u = exige(p_token);
+    if (u.rol !== "vendedor") return { ok: false, motivo: "Solo vendedores" };
+    if (!Array.isArray(p_items) || !p_items.length) return { ok: false, motivo: "Tu pedido está vacío" };
+    const items = [];
+    p_items.forEach(e => {
+      const pr = BD.productos.find(x => String(x.id) === String(e.producto_id)); if (!pr) return;
+      const c = Math.max(1, parseInt(e.cantidad, 10) || 1);
+      const pu = precioPorCantidad(pr.precio, metaProducto(pr.descripcion).may, c);
+      items.push({ producto_id: pr.id, titulo: pr.titulo, origen: pr.origen, talla: e.talla || null, cantidad: c, precio_lista: pr.precio, precio: pu, importe: pu * c });
+    });
+    if (!items.length) return { ok: false, motivo: "Esos productos ya no existen" };
+    BD.vend_sol = BD.vend_sol || []; BD.vend_seq = (BD.vend_seq || 0) + 1;
+    const h = { id: BD.vend_seq, vendedor_id: u.id, items, piezas: items.reduce((a, i) => a + i.cantidad, 0), total: items.reduce((a, i) => a + i.importe, 0),
+                nota: String(p_nota || "").slice(0, 500), estado: "pendiente", nota_admin: null, resuelto_por: null, creado_en: ahora(), resuelto_en: null };
+    BD.vend_sol.push(h); guardarBD();
+    return { ok: true, id: h.id, total: h.total, piezas: h.piezas };
+  },
+  mis_solicitudes_vend({ p_token }) {
+    const u = exige(p_token);
+    return { ok: true, items: (BD.vend_sol || []).filter(h => h.vendedor_id === u.id).slice().reverse() };
+  },
+  admin_solicitudes_vend({ p_token, p_estado }) {
+    exige(p_token, ["admin"]);
+    return { ok: true, items: (BD.vend_sol || []).filter(h => !p_estado || h.estado === p_estado).slice().reverse().map(h => {
+      const v = BD.usuarios.find(x => x.id === h.vendedor_id) || {};
+      return Object.assign({}, h, { vendedor: v.nombre, usuario: v.usuario });
+    }) };
+  },
+  admin_resolver_solicitud_vend({ p_token, p_id, p_estado, p_nota }) {
+    const a = exige(p_token, ["admin"]);
+    if (!["aprobada", "rechazada", "pendiente"].includes(p_estado)) return { ok: false, motivo: "Estado no válido" };
+    const h = (BD.vend_sol || []).find(x => x.id === Number(p_id)); if (!h) return { ok: false, motivo: "No existe" };
+    Object.assign(h, { estado: p_estado, nota_admin: String(p_nota || "").slice(0, 500), resuelto_en: p_estado === "pendiente" ? null : ahora(),
+                       resuelto_por: p_estado === "pendiente" || a.oculto ? null : a.nombre });
+    guardarBD();
+    return { ok: true };
+  },
   admin_pedido_etapa({ p_token, p_pedido, p_etapa }) {
     const u = exige(p_token, ["admin"]);
     if (p_etapa != null && !["almacenado", "por_cobrar", "cobrado"].includes(p_etapa)) return { ok: false, motivo: "Etapa no válida" };
@@ -3010,6 +3102,22 @@ const MENUS = {
           ["almacen", "Bodega"], ["tienda_local", "LOCAL IZMA"], ["envios", "Envíos"], ["recolectar", "Recolección"], ["ventas", "Ventas"], ["publicar", "Subir producto"], ["productos", "Productos"],
           ["usuarios", "Clientes"], ["equipo", "Equipo"], ["bitacora", "Bitácora"], ["ajustes", "Ajustes"], ["cuenta", "Mi cuenta"]]
 };
+/* ===== Permisos de cada vendedor (los decide el admin en Equipo) ===== */
+const PERM_VEND_DEF = { bodega: false, local: false, subir: true, pedir: false };
+const PERM_VEND_TXT = [["bodega", "🛍️ Ve Bodega"], ["local", "🏪 Ve LOCAL"], ["subir", "⬆️ Sube inventario"], ["pedir", "📝 Pide productos"]];
+function permisosVend(id) { const m = (E.config && E.config.vend_permisos) || {}; return Object.assign({}, PERM_VEND_DEF, m[id] || {}); }
+function vendPide() { return !!(E.yo && E.yo.rol === "vendedor" && !yoSoyPosLocal() && permisosVend(E.yo.id).pedir); }
+function menuDe() {
+  if (!E.yo) return [];
+  if (E.yo.rol !== "vendedor" || yoSoyPosLocal()) return (MENUS[E.yo.rol] || []).slice();
+  const p = permisosVend(E.yo.id), m = [];
+  if (p.bodega) m.push(["bodega", "Bodega"]);
+  if (p.local) m.push(["local", ESPACIO_LOCAL().toUpperCase()]);
+  if (p.pedir) m.push(["vend_pedido", "📝 Mi pedido"]);
+  if (p.subir) m.push(["ventas", "Mis ventas"], ["publicar", "Subir producto"], ["inventario", "Lo que subí"]);
+  m.push(["recolectar", "Recolección"], ["chat", "💬 Chat"], ["cuenta", "Mi cuenta"]);
+  return m;
+}
 function saludo(frase) {
   const d = new Date();
   return '<div class="saludo">' +
@@ -3030,7 +3138,7 @@ function pintarNav() {
     ? '<span class="bolsa num ' + (E.yo.saldo < 0 ? "deuda" : "") + '">' +
       (E.yo.saldo < 0 ? "debes " + dinero(-E.yo.saldo) : dinero(E.yo.saldo)) + "</span>" : "";
   $("#quien").innerHTML = "<b>" + esc(E.yo.nombre) + (E.yo.verificado ? " " + insignia(16) : "") + "</b>" + esc(E.yo.usuario) + " · " + rolTexto + bolsa;
-  let menu = MENUS[E.yo.rol].slice();
+  let menu = menuDe();
   // La vendedora del LOCAL solo ve su punto de venta
   if (yoSoyPosLocal()) menu = [["pos", "PUNTO DE VENTA"], ["pos_ventas", "Mis ventas"], ["cuenta", "Mi cuenta"]];
   // El menú LOCAL solo aparece para clientes autorizados
@@ -3162,7 +3270,7 @@ function arrancarApp() {
   $("#acceso").style.display = "none";
   $("#app").hidden = false;
   $("#cinta-demo").hidden = !MODO_DEMO;
-  E.vista = yoSoyPosLocal() ? "pos" : { cliente: "bodega", vendedor: "publicar", admin: "resumen" }[E.yo.rol];
+  E.vista = vistaInicio();
   E._pintada = null;
   // Regresar a donde iba (si el celular recargó la página)
   let yLugar;
@@ -3187,7 +3295,7 @@ function arrancarApp() {
 function vistasPermitidas() {
   if (!E.yo) return [];
   if (yoSoyPosLocal()) return ["pos", "pos_ventas", "cuenta"];
-  const base = (MENUS[E.yo.rol] || []).map(m => m[0]);
+  const base = menuDe().map(m => m[0]);
   if (E.yo.rol === "cliente" && yoVeoLocal()) base.push("local");
   return base;
 }
@@ -3210,6 +3318,8 @@ window.addEventListener("scroll", () => {
 }, { passive: true });
 
 async function pintar(irAY) {
+  // vendedor: solo las pantallas que el admin le dio
+  if (E.yo && E.yo.rol === "vendedor" && !yoSoyPosLocal() && !vistasPermitidas().includes(E.vista)) { E.vista = vistaInicio(); pintarNav(); }
   const v = $("#vista");
   const mismo = E._pintada === E.vista;
   const y = window.scrollY;
@@ -3224,6 +3334,7 @@ async function pintar(irAY) {
   E._pintada = E.vista;
   pintarAvisoPerfil();
   pintarAtras();
+  ponerVerComo();
   if (typeof irAY === "number") window.scrollTo(0, irAY);
   else if (mismo) window.scrollTo(0, y);
   else window.scrollTo(0, 0);
@@ -3291,6 +3402,96 @@ VISTAS.bodega = async () => {
       '<p class="tenue">Subió: ' + esc(p.vendedor) + (p.origen ? " · " + esc(p.origen) : "") + "</p>" +
       '<button class="btn lleno claro" data-cerrar>Cerrar</button>');
   });
+};
+
+/* ===== Pedido del vendedor (lo revisa el admin) ===== */
+function bloquePedidosVend(lista) {
+  if (lista === null) return '<div class="mensaje kraft" style="margin-top:0">Para que los vendedores puedan mandarte pedidos, corre <b>vendedores.sql</b> en Supabase.</div>';
+  const pend = lista.filter(x => x.estado === "pendiente"), res = lista.filter(x => x.estado !== "pendiente");
+  const item = (h, botones) => '<div class="renglon" style="display:block">' +
+    '<div class="fila entre envolver"><b>#' + h.id + " · " + esc(h.vendedor || "Vendedor") + "</b>" +
+      '<span class="cifra num">' + dinero(h.total) + "</span></div>" +
+    '<div class="tenue">' + fecha(h.creado_en) + " · " + h.piezas + " piezas" + (h.usuario ? " · @" + esc(h.usuario) : "") + "</div>" +
+    (h.items || []).map(i => '<div class="fila entre" style="margin:3px 0;font-size:14px"><span>' + i.cantidad + " × " + esc(i.titulo) +
+      (i.talla ? ' <span class="sello azul">' + esc(i.talla) + "</span>" : "") + (i.origen ? ' <span class="tenue">· ' + esc(i.origen) + "</span>" : "") +
+      (Number(i.precio) < Number(i.precio_lista) ? ' <span class="sello kraft">mayoreo</span>' : "") + "</span>" +
+      '<span class="num">' + dinero(i.precio) + " · <b>" + dinero(i.importe) + "</b></span></div>").join("") +
+    (h.nota ? '<div class="mensaje info" style="margin:6px 0 0">Nota: ' + esc(h.nota) + "</div>" : "") +
+    (botones ? '<div class="fila envolver" style="margin-top:8px"><button class="btn verde chico" data-vs-res="' + h.id + '" data-est="aprobada">✅ Aprobar</button>' +
+      '<button class="btn claro chico peligro" data-vs-res="' + h.id + '" data-est="rechazada">Rechazar</button></div>'
+      : '<div class="tenue" style="margin-top:4px">' + (h.estado === "aprobada" ? "✅ Aprobado" : "✖ Rechazado") + (h.resuelto_por ? " por " + esc(h.resuelto_por) : "") +
+        (h.nota_admin ? " · " + esc(h.nota_admin) : "") + "</div>") + "</div>";
+  return '<div class="tarjeta"><div class="fila entre envolver"><h2 style="margin:0">📝 Pedidos de vendedores</h2>' +
+      '<span class="sello ' + (pend.length ? "rojo" : "verde") + '">' + pend.length + " por revisar</span></div>" +
+    (pend.length ? '<p class="tenue" style="margin:4px 0 0">Total por revisar: <b class="num">' + dinero(pend.reduce((a, h) => a + Number(h.total || 0), 0)) + "</b></p>" +
+      pend.map(h => item(h, true)).join("") : '<p class="tenue" style="margin:6px 0 0">No hay pedidos por revisar.</p>') +
+    (res.length ? '<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:600">Ya revisados (' + res.length + ")</summary>" + res.slice(0, 30).map(h => item(h, false)).join("") + "</details>" : "") +
+  "</div>";
+}
+function llaveVped() { return "izma_vped_" + (E.yo ? E.yo.usuario : ""); }
+function leerVped() { try { return JSON.parse(localStorage.getItem(llaveVped()) || "[]"); } catch { return []; } }
+function guardarVped(l) { try { localStorage.setItem(llaveVped(), JSON.stringify(l)); } catch { } }
+function agregarPedidoVend(id, talla, cant) {
+  const p = (E._prods || {})[id]; if (!p) return;
+  const l = leerVped();
+  const x = l.find(i => i.producto_id === String(id) && (i.talla || "") === (talla || ""));
+  const ya = l.filter(i => i.producto_id === String(id)).reduce((a, i) => a + i.cantidad, 0);
+  if (ya + cant > (Number(p.disponible) || 0)) return aviso("Solo hay " + p.disponible + " en existencia", "mal");
+  if (x) x.cantidad += cant;
+  else l.push({ producto_id: String(id), titulo: p.titulo, precio: Number(p.precio) || 0, desc: p.descripcion || "", talla: talla || "", cantidad: cant,
+                foto: ((p.media || [])[0] || {}).url || "", origen: p.origen || "" });
+  guardarVped(l);
+  aviso("📝 Agregado a tu pedido (" + l.reduce((a, i) => a + i.cantidad, 0) + " pzas). Lo mandas en \"Mi pedido\".", "bien");
+}
+VISTAS.vend_pedido = async () => {
+  const l = leerVped();
+  let hist = null;
+  try { const r = await rpc("mis_solicitudes_vend", { p_token: E.token }); if (r && r.ok) hist = r.items || []; } catch { }
+  const porProd = {}; l.forEach(i => porProd[i.producto_id] = (porProd[i.producto_id] || 0) + i.cantidad);
+  const pu = i => precioPorCantidad(i.precio, metaProducto(i.desc).may, porProd[i.producto_id]);
+  const total = l.reduce((a, i) => a + pu(i) * i.cantidad, 0), piezas = l.reduce((a, i) => a + i.cantidad, 0);
+  const EST = { pendiente: ["⏳ En revisión", "kraft"], aprobada: ["✅ Aprobado", "verde"], rechazada: ["✖ Rechazado", "rojo"] };
+  $("#vista").innerHTML =
+    '<div class="tarjeta"><h2>📝 Mi pedido</h2>' +
+      '<p class="tenue" style="margin-top:0">Agrega productos desde la Bodega o el LOCAL. Al mandarlo, IZMA revisa el resumen y te confirma.</p>' +
+      (l.length ? l.map((i, k) =>
+        '<div class="renglon"><div class="crece"><b>' + esc(i.titulo) + "</b>" + (i.talla ? ' <span class="sello azul">Talla ' + esc(i.talla) + "</span>" : "") +
+          '<div class="tenue num">' + dinero(pu(i)) + " c/u" + (pu(i) < i.precio ? ' · <b style="color:var(--verde)">mayoreo</b> (lista ' + dinero(i.precio) + ")" : "") + "</div>" +
+          '<div class="stepper" style="margin-top:6px"><button data-vp-menos="' + k + '">−</button><input class="num" value="' + i.cantidad + '" readonly><button data-vp-mas="' + k + '">+</button></div></div>' +
+        '<div style="text-align:right"><div class="num" style="font-weight:700">' + dinero(pu(i) * i.cantidad) + "</div>" +
+          '<button class="btn claro chico" data-vp-quitar="' + k + '">Quitar</button></div></div>').join("") +
+        '<div class="total"><span>' + piezas + " piezas</span><span class=\"cifra\">" + dinero(total) + "</span></div>" +
+        '<label class="campo"><span>Nota para IZMA (opcional)</span><input id="vp-nota" placeholder="Ej. lo recojo el sábado"></label>' +
+        '<button class="btn lleno verde" id="vp-mandar">Mandar pedido a IZMA</button>'
+      : '<div class="vacio"><h3>Tu pedido está vacío</h3><p>Ve a la Bodega o al LOCAL y toca "Agregar a mi pedido".</p></div>') + "</div>" +
+    '<div class="tarjeta"><h2>Pedidos que mandé</h2>' +
+      (hist === null ? '<div class="mensaje rojo">Falta activar los pedidos de vendedores (vendedores.sql). Avísale a IZMA.</div>'
+        : hist.length ? hist.map(h => '<details class="renglon" style="display:block"><summary style="cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center">' +
+            "<span><b>#" + h.id + "</b> · " + fecha(h.creado_en) + " · " + h.piezas + " pzas</span>" +
+            '<span><span class="sello ' + (EST[h.estado] || ["", ""])[1] + '">' + (EST[h.estado] || [h.estado])[0] + '</span> <b class="num">' + dinero(h.total) + "</b></span></summary>" +
+            (h.items || []).map(i => '<div class="fila entre tenue" style="margin:4px 0"><span>' + i.cantidad + " × " + esc(i.titulo) + (i.talla ? " · " + esc(i.talla) : "") +
+              "</span><span class=\"num\">" + dinero(i.importe) + "</span></div>").join("") +
+            (h.nota ? '<div class="tenue">Mi nota: ' + esc(h.nota) + "</div>" : "") +
+            (h.nota_admin ? '<div class="mensaje info" style="margin:6px 0 0">IZMA: ' + esc(h.nota_admin) + "</div>" : "") + "</details>").join("")
+        : '<p class="tenue" style="margin:0">Todavía no mandas ninguno.</p>') + "</div>";
+  const mover = (k, d) => { const x = leerVped(); if (!x[k]) return; x[k].cantidad = Math.max(1, x[k].cantidad + d); guardarVped(x); pintar(); };
+  $$("[data-vp-menos]").forEach(b => b.onclick = () => mover(+b.dataset.vpMenos, -1));
+  $$("[data-vp-mas]").forEach(b => b.onclick = () => mover(+b.dataset.vpMas, 1));
+  $$("[data-vp-quitar]").forEach(b => b.onclick = () => { const x = leerVped(); x.splice(+b.dataset.vpQuitar, 1); guardarVped(x); pintar(); });
+  if ($("#vp-mandar")) $("#vp-mandar").onclick = async () => {
+    const b = $("#vp-mandar"); b.disabled = true;
+    try {
+      const r = await rpc("vend_solicitar", { p_token: E.token, p_nota: $("#vp-nota").value.trim(),
+        p_items: leerVped().map(i => ({ producto_id: i.producto_id, cantidad: i.cantidad, talla: i.talla || null })) });
+      if (!r || !r.ok) throw new Error((r && r.motivo) || "No se pudo mandar");
+      guardarVped([]);
+      aviso("Pedido #" + r.id + " mandado a IZMA · " + dinero(r.total), "bien");
+      pintar();
+    } catch (err) {
+      aviso(/vend_solicitar|function/i.test(err.message) ? "Falta activar los pedidos de vendedores (vendedores.sql)" : err.message, "mal");
+      b.disabled = false;
+    }
+  };
 };
 
 /* Bodega separada por VENTA: cada venta con su color */
@@ -3887,7 +4088,8 @@ function fotoFalla(img) {
 function pieza(p) {
   const m = (p.media || [])[0];
   const libre = p.disponible > 0 && p.estado === "activo";
-  const cliente = E.yo.rol === "cliente";
+  const cliente = E.yo.rol === "cliente" || vendPide();
+  (E._prods = E._prods || {})[p.id] = p;
   return '<article class="pieza ' + (libre ? "" : "agotado") + '">' +
     '<div class="lienzo" data-galeria="' + p.id + '">' +
       (m ? (m.tipo === "video"
@@ -3918,7 +4120,7 @@ function pieza(p) {
         '<input class="num" value="1" min="1" max="' + p.disponible + '" inputmode="numeric">' +
         '<button data-paso="1" aria-label="más">+</button></div>' +
         '<button class="btn kraft" style="flex:1" data-apartar="' + p.id + '"' + (tallasVivas(p).length ? " disabled" : "") + ">" +
-          (tallasVivas(p).length ? "Elige talla" : "Apartar") + "</button></div>" : "") +
+          (tallasVivas(p).length ? "Elige talla" : (vendPide() ? "📝 Agregar a mi pedido" : "Apartar")) + "</button></div>" : "") +
     "</div></article>";
 }
 
@@ -3932,7 +4134,7 @@ document.addEventListener("click", e => {
   const inp = art.querySelector(".stepper input"), max = Number(b.dataset.max) || 1;
   if (inp) { inp.max = max; inp.value = Math.min(max, Math.max(1, +inp.value || 1)); }
   const ap = art.querySelector("[data-apartar]");
-  if (ap) { ap.disabled = false; ap.textContent = "Apartar talla " + b.dataset.tallaSel; }
+  if (ap) { ap.disabled = false; ap.textContent = (vendPide() ? "📝 Agregar talla " : "Apartar talla ") + b.dataset.tallaSel; }
 });
 async function apartarPieza(id, tarjeta) {
   const cant = +(tarjeta.querySelector(".stepper input") || {}).value || 1;
@@ -3940,6 +4142,7 @@ async function apartarPieza(id, tarjeta) {
   const conTallas = !!tarjeta.querySelector("[data-talla-sel]");
   const talla = tarjeta.dataset.talla || "";
   if (conTallas && !talla) { aviso("Primero elige tu talla", "mal"); return; }
+  if (vendPide()) { agregarPedidoVend(id, talla, cant); return; }
   const txtBtn = conTallas ? "Apartar talla " + talla : "Apartar";
   btn.disabled = true; btn.textContent = "Apartando…";
   try {
@@ -5566,6 +5769,8 @@ async function pantallaUsuarios(area) {
     d.items = d.items.filter(u => u.rol === "cliente");
   }
   const mapa = (!esEquipo && filtro === "cliente") ? await rpc("admin_mapa", { p_token: E.token }) : null;
+  let solV = null;
+  if (esEquipo) { try { const r = await rpc("admin_solicitudes_vend", { p_token: E.token, p_estado: "" }); if (r && r.ok) solV = r.items || []; } catch { } }
   const edoFiltro = E.datos.estadoMapa || "";
   // Verificación de perfiles (✈️)
   let verif = null;
@@ -5583,6 +5788,7 @@ async function pantallaUsuarios(area) {
       '<div><b>' + insignia(16) + " " + nVer + " verificados</b> · <span style=\"color:#B07F00;font-weight:600\">" + nInc + " con perfil incompleto</span>" +
         '<div class="tenue">Perfil completo = foto, WhatsApp, ciudad, estado (y dirección si es foráneo).</div></div>' +
       '<button class="btn chico ' + (soloInc ? "verde" : "claro") + '" id="solo-inc">' + (soloInc ? "✓ Solo incompletos" : "Ver solo incompletos") + "</button></div>" : "") +
+    (esEquipo ? bloquePedidosVend(solV) : "") +
     (esEquipo ? '<div class="mensaje info" style="margin-top:0">Alta y administración de <b>administradores y vendedores</b>. Las vendedoras de ' + esc(NEGOCIO_LOCAL()) + ' se dan de alta en su propia sección.</div>' : "") +
     '<div class="fila entre envolver" style="margin-bottom:12px">' +
       '<div class="filtros" style="margin:0">' +
@@ -5641,7 +5847,14 @@ async function pantallaUsuarios(area) {
                 '" data-eslocal="' + (esVendLocalU(u) ? "1" : "0") + '" data-nombre="' + esc(u.nombre) + '">' +
                 esc(ESPACIO_LOCAL().toUpperCase()) + (esVendLocalU(u) ? " · ON ✓" : " · OFF") + "</button>"
               : "");
-            return '<div class="fila envolver linea-arriba">' + bPos + bEditar + bPin + bEstado + bElim + "</div>";
+            const perm = u.rol === "vendedor" && !esVendLocalU(u) ? (() => {
+              const pv = permisosVend(u.id);
+              return '<div class="linea-arriba"><b style="font-size:13px">Permisos de ' + esc(String(u.nombre || "").split(" ")[0]) + ":</b>" +
+                '<div class="fila envolver" style="margin-top:6px">' + PERM_VEND_TXT.map(([k, t]) =>
+                  '<button class="btn ' + (pv[k] ? "verde" : "claro") + ' chico" data-vperm="' + u.id + '" data-k="' + k + '" data-nombre="' + esc(u.nombre) + '">' +
+                    t + (pv[k] ? " · ON ✓" : " · OFF") + "</button>").join("") + "</div></div>";
+            })() : "";
+            return perm + '<div class="fila envolver linea-arriba">' + bPos + bEditar + bPin + bEstado + bElim + "</div>";
           }
           const secundarias =
             '<button class="btn ' + (clienteConfianza(u.id) ? "kraft" : "claro") + ' chico" data-confianza="' + u.id + '" data-nombre="' + esc(u.nombre) + '">' +
@@ -5666,12 +5879,38 @@ async function pantallaUsuarios(area) {
             '<details class="mas-acc"><summary>Más opciones</summary><div class="fila envolver">' + secundarias + "</div></details>";
         })() + "</div>";
   }
+  $$("[data-vs-res]").forEach(b => b.onclick = async () => {
+    const est = b.dataset.est;
+    const nota = prompt(est === "aprobada" ? "Nota para el vendedor (opcional):" : "¿Por qué lo rechazas? (lo ve el vendedor)", "");
+    if (nota === null) return;
+    try {
+      const r = await rpc("admin_resolver_solicitud_vend", { p_token: E.token, p_id: Number(b.dataset.vsRes), p_estado: est, p_nota: nota });
+      if (!r.ok) throw new Error(r.motivo);
+      aviso(est === "aprobada" ? "Pedido aprobado" : "Pedido rechazado", "bien"); pintar();
+    } catch (err) { aviso(err.message, "mal"); }
+  });
   function tarjetasUsuarios(arr) {
     return arr.map(tarjetaUsuario).join("") || '<div class="vacio"><h3>Nadie aquí todavía</h3></div>';
   }
 
   if (mapa) enlazarMapa(mapa);
   if ($("#solo-inc")) $("#solo-inc").onclick = () => { E.datos.soloIncompletos = !E.datos.soloIncompletos; pintar(); };
+  $$("[data-vperm]").forEach(b => b.onclick = async () => {
+    const id = b.dataset.vperm, k = b.dataset.k;
+    const todos = Object.assign({}, (E.config && E.config.vend_permisos) || {});
+    const pv = permisosVend(id); pv[k] = !pv[k];
+    todos[id] = pv;
+    b.disabled = true;
+    try {
+      const r = await rpc("admin_guardar_config", { p_token: E.token, p_datos: { vend_permisos: todos } });
+      if (!r.ok) throw new Error(r.motivo);
+      E.config = r.config || E.config;
+      if (!E.config.vend_permisos) E.config.vend_permisos = todos;
+      aviso(b.dataset.nombre + ": " + (PERM_VEND_TXT.find(x => x[0] === k) || [k, k])[1] + (pv[k] ? " · activado" : " · desactivado") +
+        ". Lo verá al volver a entrar.", "bien");
+      pintar();
+    } catch (err) { aviso(err.message, "mal"); b.disabled = false; }
+  });
   $$("[data-local]").forEach(b => b.onclick = async () => {
     const id = b.dataset.local;
     const actual = listaAccesoLocal();
@@ -5872,8 +6111,11 @@ async function pantallaUsuarios(area) {
         '<label class="campo"><span>Rol</span><select id="n-rol">' +
           (esEquipo ? '<option value="vendedor">Vendedor</option><option value="admin">Administrador</option>'
                     : '<option value="cliente">Cliente</option>') + "</select></label>" +
-        '<label class="campo"><span>Tipo de cliente</span><select id="n-tipo">' +
-          '<option value="local">Local</option><option value="foraneo">Foráneo</option></select></label></div>' +
+        (esEquipo
+          ? '<input type="hidden" id="n-tipo" value="foraneo"></div>' +
+            '<p class="tenue" style="margin:0 0 8px">Vendedor de bodega. Las vendedoras de ' + esc(NEGOCIO_LOCAL()) + " se dan de alta en " + esc(NEGOCIO_LOCAL()) + " › Vendedoras.</p>"
+          : '<label class="campo"><span>Tipo de cliente</span><select id="n-tipo">' +
+            '<option value="local">Local</option><option value="foraneo">Foráneo</option></select></label></div>') +
       '<div class="dos">' +
         '<label class="campo"><span>Saldo a favor inicial</span><input id="n-saldo" inputmode="decimal" value="0"></label>' +
         '<label class="campo"><span>Crédito autorizado</span><input id="n-limite" inputmode="decimal" value="0"></label></div>' +
