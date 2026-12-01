@@ -4030,7 +4030,7 @@ VISTAS.carrito = async () => {
                            : "Quedarías debiendo <b>" + dinero(-restante) + "</b>.")
           : "Te faltan <b>" + dinero(d.total - disponible) + "</b>. Abona y vuelve a confirmar.") +
       "</div>" +
-      '<div class="mensaje kraft">📦 Lo que compres <b>se guarda en tu bodega</b> (Mi bodega). No se envía al momento: cuando quieras que te lo mandemos, lo metes a tu caja y pides el envío.</div>' +
+      '<div class="mensaje kraft">📦 Lo que compres <b>se guarda en tu bodega</b> (Mi bodega). No se envía al momento: IZMA lo acomoda en tu pedido para el próximo envío.</div>' +
       '<label class="campo"><span>Nota para IZMA (opcional)</span><input id="nota" placeholder="Ej. júntenlo con mi pedido del viernes"></label>' +
       (alcanza
         ? '<button class="btn lleno verde" id="confirmar">Confirmar y pagar con mi saldo</button>'
@@ -6319,50 +6319,74 @@ VISTAS.almacen = async () => {
 };
 
 async function miBodega() {
-  const d = await rpc("mi_bodega", { p_token: E.token });
+  // El cliente solo VE su bodega; las piezas las acomoda IZMA.
+  const [d, mp, etapas] = await Promise.all([
+    rpc("mi_bodega", { p_token: E.token }),
+    rpc("mis_pedidos", { p_token: E.token }).catch(() => ({ pedidos: [] })),
+    leerEtapas("mis_pedidos_etapas")
+  ]);
   const c = d.caja;
+  const porFolio = {};
+  ((mp && mp.pedidos) || []).forEach(p => { porFolio[String(p.folio || "").trim()] = p; });
+  // Pagado = IZMA marcó el pedido como "Cobrado / almacenado"
+  const pagado = x => {
+    if (x.clase === "reco") return true;
+    const p = porFolio[String(x.origen || "").trim()];
+    const e = p && etapas && etapas[p.id] ? etapas[p.id].etapa : null;
+    return e === "cobrado" || e === "almacenado";
+  };
+  const selloPago = x => pagado(x)
+    ? '<span class="sello verde" style="margin-top:3px">✅ Pago confirmado</span>'
+    : '<span class="sello rojo" style="margin-top:3px">⏳ Pendiente de pago</span>';
   const renglon = (x, enCaja) =>
     '<div class="renglon"><div class="crece">' +
       '<div style="font-weight:600">' + x.cantidad + " × " + esc(x.titulo) + "</div>" +
       '<div class="tenue">' + (x.clase === "reco" ? "Recolección · " : "Compra ") + esc(x.origen || "") +
         (x.dias !== undefined ? " · " + x.dias + (x.dias === 1 ? " día" : " días") + " en bodega" : "") + "</div>" +
+      (x.clase === "reco" ? "" : selloPago(x)) +
     "</div>" +
     '<div style="text-align:right">' +
       (x.valor ? '<div class="num" style="font-weight:600">' + dinero(x.valor) + "</div>" : "") +
-      (c.estado === "abierta" || !enCaja
-        ? '<button class="btn ' + (enCaja ? "claro" : "kraft") + ' chico" data-' + (enCaja ? "quitar" : "meter") +
-          '="' + x.id + '" data-clase="' + x.clase + '">' + (enCaja ? "Sacar" : "A mi caja") + "</button>"
-        : "") +
+      (enCaja ? '<span class="sello azul" style="margin-top:4px">📦 Para próx. envío</span>' : "") +
     "</div></div>";
+
+  const pagados = d.en_bodega.filter(pagado), pendientes = d.en_bodega.filter(x => !pagado(x));
+  const cajaPagada = c.contenido.length > 0 && c.contenido.every(pagado);
+  const wa = String((E.config || {}).whatsapp_pedidos || "").replace(/\D/g, "");
 
   $("#vista").innerHTML =
     '<div class="tablero">' +
       '<div class="mosaico"><div class="cifra">' + d.total.piezas + "</div><span>piezas en bodega</span></div>" +
       '<div class="mosaico"><div class="cifra">' + dinero(d.total.valor) + "</div><span>valor guardado</span></div>" +
       '<div class="mosaico"><div class="cifra">' + d.total.dias + "</div><span>días de la más vieja</span></div>" +
-      '<div class="mosaico"><div class="cifra">' + c.piezas + "</div><span>piezas en tu caja</span></div></div>" +
+      '<div class="mosaico"><div class="cifra">' + c.piezas + "</div><span>piezas en tu pedido</span></div></div>" +
 
-    '<div class="tarjeta"><h2>En bodega, sin acomodar</h2>' +
-      '<p class="tenue" style="margin-top:0">Todo lo que has comprado y lo que recogimos para ti. Mételo a tu caja cuando quieras que te lo mandemos.</p>' +
-      (d.en_bodega.length ? d.en_bodega.map(x => renglon(x, false)).join("")
-        : '<p class="tenue" style="margin:0">No tienes nada esperando en bodega.</p>') + "</div>" +
+    '<div class="tarjeta"><div class="fila entre envolver"><h2 style="margin:0">En bodega</h2>' +
+        '<span class="sello verde">Pagado y almacenado</span></div>' +
+      (pagados.length ? pagados.map(x => renglon(x, false)).join("")
+        : '<p class="tenue" style="margin:8px 0 0">Aquí aparece lo que compraste en cuanto IZMA confirme tu pago.</p>') + "</div>" +
+
+    (pendientes.length ? '<div class="tarjeta"><div class="fila entre envolver"><h2 style="margin:0">Separado</h2>' +
+        '<span class="sello rojo">Separado y por cobrar</span></div>' +
+      '<div class="mensaje rojo" style="margin:8px 0 4px">⏳ Pendiente de pago. Cuando IZMA confirme tu pago pasa a tu bodega como almacenado.</div>' +
+      pendientes.map(x => renglon(x, false)).join("") + "</div>" : "") +
 
     '<div class="tarjeta"><div class="fila entre envolver">' +
-        "<h2 style=\"margin:0\">Mi caja" + (c.folio ? " " + esc(c.folio) : "") + "</h2>" +
-        (c.estado ? '<span class="sello ' + (ESTADO_CAJA[c.estado] || ["", ""])[1] + '">' +
-          (ESTADO_CAJA[c.estado] || [c.estado])[0] + "</span>" : "") + "</div>" +
+        "<h2 style=\"margin:0\">Mi pedido" + (c.folio ? " " + esc(c.folio) : "") + "</h2>" +
+        (c.contenido.length ? '<span class="sello ' + (cajaPagada ? "verde" : "rojo") + '">' +
+          (cajaPagada ? "Pagado y almacenado" : "Separado y por cobrar") + "</span>" : "") + "</div>" +
+      (c.estado && c.estado !== "abierta" ? '<div style="margin-top:6px"><span class="sello ' + (ESTADO_CAJA[c.estado] || ["", ""])[1] + '">' +
+        (ESTADO_CAJA[c.estado] || [c.estado])[0] + "</span></div>" : "") +
       (c.contenido.length
         ? c.contenido.map(x => renglon(x, true)).join("") +
           '<div class="total"><span>' + c.piezas + " piezas</span><span class=\"cifra\">" + dinero(c.valor) + "</span></div>" +
-          (c.estado === "abierta"
-            ? '<label class="campo"><span>Instrucciones para IZMA (opcional)</span><input id="cj-nota" placeholder="Ej. mándenla por Castores"></label>' +
-              '<button class="btn lleno verde" id="cj-ok">Pedir que me la manden</button>'
-            : '<div class="mensaje kraft">Ya pediste el envío. IZMA la pesa, te dice el costo y te pasa la guía.</div>') +
+          '<label class="campo"><span>Mensaje para IZMA (opcional)</span><input id="cj-nota" placeholder="Confírmame si ya llené caja"></label>' +
+          '<button class="btn lleno verde" id="cj-foto">📸 Pedir foto de mis artículos solicitados</button>' +
           (c.guia ? '<div class="mensaje info">Guía <b>' + esc(c.guia) + "</b>" +
             (c.paqueteria ? " · " + esc(c.paqueteria) : "") + "</div>" : "") +
           (c.costo_envio ? '<div class="mensaje info">Flete ' + dinero(c.costo_envio) + " · " +
             (COMO_FLETE[c.flete] || "") + "</div>" : "")
-        : '<p class="tenue" style="margin:0">Tu caja está vacía. Agrega de lo que tienes en bodega.</p>') +
+        : '<p class="tenue" style="margin:0">IZMA acomoda aquí lo que va en tu próximo envío.</p>') +
     "</div>" +
 
     (d.enviadas.length ? '<div class="tarjeta"><h2>Cajas que ya te mandamos</h2>' +
@@ -6371,26 +6395,14 @@ async function miBodega() {
         '<div class="tenue">' + fecha(x.enviado_en) + (x.peso_kg ? " · " + x.peso_kg + " kg" : "") + "</div></div>" +
         '<div class="monto">' + (x.costo_envio ? dinero(x.costo_envio) : "") + "</div></div>").join("") + "</div>" : "");
 
-  $$("[data-meter]").forEach(b => b.onclick = async () => {
-    try {
-      const r = await rpc("caja_agregar", { p_token: E.token, p_tipo: b.dataset.clase, p_id: b.dataset.meter });
-      if (!r.ok) throw new Error(r.motivo);
-      pintar();
-    } catch (err) { aviso(err.message, "mal"); }
-  });
-  $$("[data-quitar]").forEach(b => b.onclick = async () => {
-    try {
-      await rpc("caja_quitar", { p_token: E.token, p_tipo: b.dataset.clase, p_id: b.dataset.quitar });
-      pintar();
-    } catch (err) { aviso(err.message, "mal"); }
-  });
-  if ($("#cj-ok")) $("#cj-ok").onclick = async () => {
-    try {
-      const r = await rpc("solicitar_envio", { p_token: E.token, p_notas: $("#cj-nota").value });
-      if (!r.ok) throw new Error(r.motivo);
-      aviso("Listo, IZMA ya la tiene en su lista", "bien");
-      pintar();
-    } catch (err) { aviso(err.message, "mal"); }
+  if ($("#cj-foto")) $("#cj-foto").onclick = () => {
+    const nota = ($("#cj-nota").value || "").trim();
+    const msj = "Hola IZMA 👋 soy " + E.yo.nombre + " (@" + E.yo.usuario + ").\n📸 ¿Me mandan foto de mis artículos de " +
+      (c.folio ? "mi pedido " + c.folio : "mi pedido") + "?\n\n" +
+      c.contenido.map(x => "• " + x.cantidad + " × " + x.titulo).join("\n") +
+      (nota ? "\n\nNota: " + nota : "");
+    if (!wa) { aviso("IZMA todavía no tiene WhatsApp configurado. Escríbeles por el chat.", "mal"); return; }
+    window.open("https://wa.me/" + wa + "?text=" + encodeURIComponent(msj), "_blank", "noopener");
   };
 }
 
