@@ -1958,6 +1958,7 @@ const LOCAL = {
       });
     return { ok: true, items, config: Object.assign({}, BD.config) };
   },
+  admin_cobrar_deposito(a) { return this.admin_resolver_abono(a); },
   admin_resolver_abono({ p_token, p_abono, p_accion, p_monto, p_nota, p_pin_hash }) {
     const admin = exige(p_token, ["admin"]);
     confirmaPin(admin, p_pin_hash);
@@ -3186,6 +3187,14 @@ function ir(vista) {
 }
 
 /* Reautenticación: todo lo que mueve dinero pide el PIN otra vez */
+/* Cobrar / rechazar depósito: usa la función nueva (admin_cobrar_deposito); si tu base aún no la tiene, la vieja */
+async function resolverAbono(args) {
+  try { return await rpc("admin_cobrar_deposito", args); }
+  catch (err) {
+    if (!/admin_cobrar_deposito|Could not find|function/i.test(String(err && err.message))) throw err;
+    return await rpc("admin_resolver_abono", args);
+  }
+}
 async function pedirPin(para) {
   const pin = prompt("Confirma con tu PIN para " + para + ":", "");
   if (pin === null) return null;
@@ -5328,8 +5337,8 @@ VISTAS.pagos = async () => {
       try {
         const pin = await pedirPin("abonar este depósito");
         if (!pin) return;
-        const r = await rpc("admin_resolver_abono", {
-          p_token: E.token, p_abono: ab.id, p_accion: "cobrado",
+        const r = await resolverAbono({
+          p_token: E.token, p_abono: String(ab.id), p_accion: "cobrado",
           p_monto: Number($("#cb-monto").value || 0), p_nota: $("#cb-nota").value, p_pin_hash: pin
         });
         if (!r.ok) throw new Error(r.motivo);
@@ -5345,8 +5354,9 @@ VISTAS.pagos = async () => {
     try {
       const pin = await pedirPin("rechazar este depósito");
       if (!pin) return;
-      await rpc("admin_resolver_abono", { p_token: E.token, p_abono: b.dataset.rechazarAbono,
+      const rr = await resolverAbono({ p_token: E.token, p_abono: String(b.dataset.rechazarAbono),
         p_accion: "rechazado", p_monto: 0, p_nota: motivo, p_pin_hash: pin });
+      if (rr && rr.ok === false) throw new Error(rr.motivo || "No se pudo rechazar");
       aviso("Depósito rechazado");
       pintar();
     } catch (err) { aviso(err.message, "mal"); }
