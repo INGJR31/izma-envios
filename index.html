@@ -214,7 +214,8 @@ html[data-tema="oscuro"] .sello.azul{background:#172554;color:#93C5FD}
 
 .tablero{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px}
 .mosaico{background:var(--tarjeta);border:1px solid var(--linea);border-radius:var(--r);padding:12px 13px}
-.mosaico .cifra{font-size:30px;font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums}
+.mosaico{min-width:0}
+.mosaico .cifra{font-size:clamp(20px,6.4vw,30px);font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .mosaico span{display:block;font-size:13px;color:var(--tinta-2)}
 .mosaico.alerta{border-color:var(--sello);background:var(--sello-claro)}
 
@@ -319,6 +320,10 @@ html[data-vprod="lista"] .pieza .cuerpo > p{display:-webkit-box;-webkit-line-cla
 html[data-vprod="lista"] .pieza .precio{font-size:21px}
 html[data-vprod="lista"] .grupo-venta .pieza{border-top:0;border-left:5px solid var(--gv)}
 @media (min-width:700px){html[data-vprod="lista"] .pieza .lienzo{width:150px;min-width:150px}}
+.inv-num{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--tinta-2);margin-top:4px}
+.inv-num b{color:var(--tinta)}
+.inv-ok b{color:var(--verde)} .inv-bajo b{color:#B07F00} .inv-cero b{color:var(--sello)}
+.inv-cero{font-weight:700}
 .ticket-img{display:block;width:100%;max-width:400px;margin:0 auto;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.18);border:1px solid var(--linea)}
 .ticket .lin{display:flex;justify-content:space-between;gap:10px;font-family:Inter,sans-serif;font-size:14px;padding:3px 0}
 .ticket .corte{border-top:2px dashed var(--linea);margin-top:12px;padding-top:12px}
@@ -3099,7 +3104,7 @@ const MENUS = {
   vendedor: [["ventas", "Mis ventas"], ["publicar", "Subir producto"], ["inventario", "Lo que subí"],
              ["recolectar", "Recolección"], ["chat", "💬 Chat"], ["cuenta", "Mi cuenta"]],
   admin: [["resumen", "Resumen"], ["conectados", "🟢 Conectados"], ["chat", "💬 Chat"], ["solicitudes", "Solicitudes"], ["pagos", "Depósitos"], ["pedidos", "Pedidos"],
-          ["almacen", "Bodega"], ["tienda_local", "LOCAL IZMA"], ["envios", "Envíos"], ["recolectar", "Recolección"], ["ventas", "Ventas"], ["publicar", "Subir producto"], ["productos", "Productos"],
+          ["almacen", "Bodega"], ["tienda_local", "LOCAL IZMA"], ["envios", "Envíos"], ["recolectar", "Recolección"], ["ventas", "Ventas"], ["publicar", "Subir producto"], ["productos", "Productos"], ["inventario_admin", "📦 Inventario"],
           ["usuarios", "Clientes"], ["equipo", "Equipo"], ["bitacora", "Bitácora"], ["ajustes", "Ajustes"], ["cuenta", "Mi cuenta"]]
 };
 /* ===== Permisos de cada vendedor (los decide el admin en Equipo) ===== */
@@ -3229,10 +3234,19 @@ function abrirEditarUsuario(u) {
         '<label class="campo"><span>Paquetería</span><input id="ed-paq" value="' + esc(u.paqueteria || "") + '"></label>' +
         '<label class="campo"><span>Dirección de envío</span><textarea id="ed-dir">' + esc(u.direccion || "") + "</textarea></label>"
       : "") +
+    (u.rol === "vendedor"
+      ? '<label class="campo"><span>Dónde trabaja</span><select id="ed-donde">' +
+          '<option value="bodega"' + (esVendLocalU(u) ? "" : " selected") + ">🛍️ Vendedor de Bodega</option>" +
+          '<option value="local"' + (esVendLocalU(u) ? " selected" : "") + ">🏪 Vendedora de " + esc(NEGOCIO_LOCAL()) + " (punto de venta)</option></select></label>" +
+        '<div id="ed-perm-caja"' + (esVendLocalU(u) ? " hidden" : "") + '><b style="font-size:14px">Permisos</b><div class="checklist" style="margin:6px 0 10px">' +
+          PERM_VEND_TXT.map(([k, t]) => '<label class="acepto" style="border:0;padding:6px 2px"><input type="checkbox" data-ed-perm="' + k + '"' +
+            (permisosVend(u.id)[k] ? " checked" : "") + "> " + t + "</label>").join("") + "</div></div>"
+      : "") +
     '<label class="campo"><span>Nota interna (no la ve el cliente)</span><input id="ed-notas" value="' + esc(u.notas || "") + '"></label>' +
     '<div class="mensaje info">El saldo y el crédito se cambian con sus botones, para que quede el movimiento registrado.</div>' +
     '<button class="btn lleno verde" id="ed-ok">Guardar cambios</button>' +
     '<button class="btn lleno claro" style="margin-top:8px" data-cerrar>Cancelar</button>');
+  if ($("#ed-donde")) $("#ed-donde").onchange = e => { $("#ed-perm-caja").hidden = e.target.value === "local"; };
   $("#ed-ok").onclick = async () => {
     const datos = { nombre: $("#ed-nombre").value, telefono: $("#ed-tel").value,
                     ciudad: $("#ed-ciudad").value, notas: $("#ed-notas").value };
@@ -3245,6 +3259,22 @@ function abrirEditarUsuario(u) {
     try {
       const r = await rpc("admin_editar_usuario", { p_token: E.token, p_id: u.id, p_datos: datos });
       if (!r.ok) throw new Error(r.motivo);
+      if ($("#ed-donde")) {
+        const local = $("#ed-donde").value === "local";
+        if (local !== esVendLocalU(u)) {
+          const r2 = await rpc("marcar_vendedora_local", { p_token: E.token, p_id: u.id, p_on: local });
+          if (r2 && r2.ok === false) throw new Error(r2.motivo);
+        }
+        if (!local) {
+          const todos = Object.assign({}, (E.config && E.config.vend_permisos) || {});
+          const pv = permisosVend(u.id);
+          $$("[data-ed-perm]").forEach(c => pv[c.dataset.edPerm] = c.checked);
+          todos[u.id] = pv;
+          const r3 = await rpc("admin_guardar_config", { p_token: E.token, p_datos: { vend_permisos: todos } });
+          if (r3 && r3.ok === false) throw new Error(r3.motivo);
+          E.config = (r3 && r3.config) || E.config; if (!E.config.vend_permisos) E.config.vend_permisos = todos;
+        }
+      }
       cerrarHoja(); aviso("Datos actualizados", "bien"); pintar();
     } catch (err) { aviso(err.message, "mal"); }
   };
@@ -4031,7 +4061,7 @@ VISTAS.tienda_local = async () => {
             (E.yo && E.yo.rol === "admin" ? '<button class="btn claro chico" data-vercomo="' + v.id + '" data-comorol="vendedora">👁 Ver como vendedora</button>' : "") +
             '<button class="btn claro chico" data-vend-editar="' + v.id + '">Editar</button>' +
             '<button class="btn claro chico" data-vend-pin="' + v.id + '" data-usuario="' + esc(v.usuario) + '">Reiniciar PIN</button>' +
-            '<button class="btn claro chico peligro" data-vend-quita="' + v.id + '" data-nombre="' + esc(v.nombre) + '">Quitar</button></div></div>').join("")
+            '<button class="btn claro chico peligro" data-vend-quita="' + v.id + '" data-nombre="' + esc(v.nombre) + '">Pasar a Bodega</button></div></div>').join("")
           : '<p class="tenue" style="margin:0">Aún no hay vendedoras. Toca “Alta vendedora”.</p>') + "</div>"
       : '<div class="tarjeta"><h2>Ventas de hoy · ' + delDia.length + "</h2>" +
         (delDia.length ? delDia.map(ventaRow).join("") : '<p class="tenue" style="margin:0">Hoy no hay ventas todavía.</p>') + "</div>");
@@ -4045,11 +4075,11 @@ VISTAS.tienda_local = async () => {
   });
   if ($("#tl-crear-vend")) $("#tl-crear-vend").onclick = () => crearVendedoraLocal();
   $$("[data-vend-quita]").forEach(b => b.onclick = async () => {
-    if (!confirm("¿Quitar a " + b.dataset.nombre + " como vendedora de la tienda? Su cuenta se conserva, solo deja de ser punto de venta.")) return;
+    if (!confirm("¿Pasar a " + b.dataset.nombre + " a vendedor de BODEGA? Su cuenta se conserva; deja de ser punto de venta del local y aparece en Equipo, donde le das sus permisos.")) return;
     try {
       const r = await rpc("marcar_vendedora_local", { p_token: E.token, p_id: b.dataset.vendQuita, p_on: false });
       if (r && r.ok === false) throw new Error(r.motivo);
-      aviso("Vendedora quitada de la tienda", "bien"); pintar();
+      aviso(b.dataset.nombre + " ya es vendedor de Bodega. Dale sus permisos en Equipo.", "bien"); pintar();
     } catch (err) { aviso(err.message, "mal"); }
   });
   $$("[data-vend-pin]").forEach(b => b.onclick = async () => {
@@ -5593,6 +5623,90 @@ VISTAS.pedidos = async () => {
   });
 };
 
+/* ===== 📦 Inventario del admin: existencia, apartado y vendido ===== */
+VISTAS.inventario_admin = async () => {
+  const conCerradas = !!E.datos.invCerradas;
+  const [a, b] = await Promise.all([
+    rpc("admin_productos", { p_token: E.token, p_busqueda: "", p_archivados: false }),
+    conCerradas ? rpc("admin_productos", { p_token: E.token, p_busqueda: "", p_archivados: true }) : Promise.resolve({ items: [] })
+  ]);
+  let items = (a.items || []).concat(b.items || []).filter(p => p.estado !== "eliminado");
+  const area = E.datos.invArea || "";
+  if (area === "bodega") items = items.filter(p => !esProductoLocal(p));
+  if (area === "local") items = items.filter(esProductoLocal);
+  const origenes = [...new Set(items.map(p => (p.origen || "Sin origen").trim()))].sort();
+  const org = E.datos.invOrigen || "";
+  if (org) items = items.filter(p => (p.origen || "Sin origen").trim() === org);
+  const q = (E.datos.invQ || "").toLowerCase();
+  if (q) items = items.filter(p => (p.titulo + " " + (p.categoria || "")).toLowerCase().includes(q));
+  const n = x => Number(x) || 0;
+  const apart = p => n(p.apartados);
+  const orden = E.datos.invOrden || "vendidos";
+  const ORD = { vendidos: (x, y) => n(y.vendidos) - n(x.vendidos), existencia: (x, y) => n(x.disponible) - n(y.disponible),
+                valor: (x, y) => n(y.disponible) * n(y.precio) - n(x.disponible) * n(x.precio), nombre: (x, y) => String(x.titulo).localeCompare(String(y.titulo)) };
+  items.sort(ORD[orden] || ORD.vendidos);
+  const T = items.reduce((t, p) => { t.ex += n(p.disponible); t.ap += apart(p); t.ve += n(p.vendidos); t.ini += n(p.cantidad);
+    t.valEx += n(p.disponible) * n(p.precio); t.valVe += n(p.vendidos) * n(p.precio); if (n(p.disponible) <= 0) t.ago++; else if (n(p.disponible) <= 2) t.poco++; return t; },
+    { ex: 0, ap: 0, ve: 0, ini: 0, valEx: 0, valVe: 0, ago: 0, poco: 0 });
+  E.datos.invUltimo = { items, T, area, org };
+  $("#vista").innerHTML =
+    '<div class="tarjeta"><div class="fila entre envolver"><h2 style="margin:0">📦 Inventario</h2>' +
+      '<div class="fila envolver"><button class="btn claro chico" id="inv-copiar">📋 Copiar resumen</button><button class="btn claro chico" id="inv-csv">⬇️ Excel (CSV)</button></div></div>' +
+      '<div class="filtros" style="margin:10px 0 6px">' + [["", "Todo"], ["bodega", "🛍️ Bodega"], ["local", "🏪 " + ESPACIO_LOCAL().toUpperCase()]].map(([k, t]) =>
+        '<button data-inv-area="' + k + '" aria-current="' + (area === k) + '">' + esc(t) + "</button>").join("") + "</div>" +
+      '<div class="dos"><label class="campo"><span>Venta / origen</span><select id="inv-org"><option value="">Todas</option>' +
+        origenes.map(o => '<option' + (o === org ? " selected" : "") + ">" + esc(o) + "</option>").join("") + "</select></label>" +
+        '<label class="campo"><span>Ordenar por</span><select id="inv-ord">' + [["vendidos", "Más vendidos"], ["existencia", "Menos existencia"], ["valor", "Más valor en existencia"], ["nombre", "Nombre"]].map(([k, t]) =>
+          '<option value="' + k + '"' + (orden === k ? " selected" : "") + ">" + t + "</option>").join("") + "</select></label></div>" +
+      '<div class="buscador" style="margin-bottom:6px"><input id="inv-q" placeholder="Buscar producto…" value="' + esc(E.datos.invQ || "") + '"><button class="btn" id="inv-bq">Buscar</button></div>' +
+      '<label class="fila" style="gap:8px;font-size:14px;cursor:pointer"><input type="checkbox" id="inv-cerr"' + (conCerradas ? " checked" : "") + "> Incluir ventas ya cerradas</label></div>" +
+    '<div class="tablero">' +
+      '<div class="mosaico"><div class="cifra">' + T.ex + "</div><span>piezas en existencia</span></div>" +
+      '<div class="mosaico"><div class="cifra">' + dinero(T.valEx) + "</div><span>valor en existencia</span></div>" +
+      '<div class="mosaico"><div class="cifra">' + T.ve + "</div><span>piezas vendidas</span></div>" +
+      '<div class="mosaico"><div class="cifra">' + dinero(T.valVe) + "</div><span>vendido (precio de lista)</span></div>" +
+      '<div class="mosaico"><div class="cifra">' + T.ap + "</div><span>apartadas ahorita</span></div>" +
+      '<div class="mosaico"><div class="cifra">' + items.length + "</div><span>productos · " + T.ago + " agotados · " + T.poco + " con poco</span></div></div>" +
+    '<div class="tarjeta">' + (items.length ? items.map(p => {
+      const ex = n(p.disponible), bajo = ex > 0 && ex <= 2;
+      return '<div class="renglon inv-ren"><div class="crece">' +
+        "<b>" + esc(p.titulo) + "</b>" + (p.estado === "archivado" ? ' <span class="sello">venta cerrada</span>' : "") +
+        '<div class="tenue">' + esc(p.origen || "Sin origen") + " · " + esc(p.categoria || "") + " · " + dinero(p.precio) + " c/u</div>" +
+        '<div class="inv-num"><span>Subidas <b>' + n(p.cantidad) + "</b></span><span>Vendidas <b>" + n(p.vendidos) + "</b></span>" +
+          "<span>Apartadas <b>" + apart(p) + "</b></span>" +
+          '<span class="' + (ex <= 0 ? "inv-cero" : bajo ? "inv-bajo" : "inv-ok") + '">Quedan <b>' + ex + "</b></span></div>" +
+        (metaProducto(p.descripcion).tallas.length ? '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">' + metaProducto(p.descripcion).tallas.map(t =>
+          '<span class="sello ' + (n(t.c) > 0 ? "verde" : "rojo") + ' num">' + esc(t.t) + ": " + n(t.c) + "</span>").join("") + "</div>" : "") +
+        "</div>" +
+        '<div style="text-align:right;min-width:92px"><div class="num" style="font-weight:700">' + dinero(ex * n(p.precio)) + '</div><div class="tenue" style="font-size:12px">en existencia</div>' +
+          '<div class="num" style="font-weight:600;color:var(--verde);margin-top:4px">' + dinero(n(p.vendidos) * n(p.precio)) + '</div><div class="tenue" style="font-size:12px">vendido</div></div></div>';
+    }).join("") : '<div class="vacio"><h3>No hay productos con ese filtro</h3></div>') + "</div>";
+  $$("[data-inv-area]").forEach(b => b.onclick = () => { E.datos.invArea = b.dataset.invArea; E.datos.invOrigen = ""; pintar(); });
+  $("#inv-org").onchange = e => { E.datos.invOrigen = e.target.value; pintar(); };
+  $("#inv-ord").onchange = e => { E.datos.invOrden = e.target.value; pintar(); };
+  $("#inv-cerr").onchange = e => { E.datos.invCerradas = e.target.checked; pintar(); };
+  $("#inv-bq").onclick = () => { E.datos.invQ = $("#inv-q").value.trim(); pintar(); };
+  $("#inv-q").onkeydown = e => { if (e.key === "Enter") $("#inv-bq").click(); };
+  $("#inv-copiar").onclick = async () => {
+    const t = "📦 Inventario IZMA" + (area ? " · " + (area === "local" ? ESPACIO_LOCAL().toUpperCase() : "Bodega") : "") + (org ? " · " + org : "") + "\n" +
+      new Date().toLocaleString("es-MX") + "\n\nEn existencia: " + T.ex + " pzas (" + dinero(T.valEx) + ")\nVendidas: " + T.ve + " pzas (" + dinero(T.valVe) + " a precio de lista)" +
+      "\nApartadas: " + T.ap + "\nProductos: " + items.length + " · agotados " + T.ago + " · con poco " + T.poco + "\n\n" +
+      items.slice(0, 40).map(p => "• " + p.titulo + ": quedan " + n(p.disponible) + " · vendidas " + n(p.vendidos)).join("\n");
+    try { await navigator.clipboard.writeText(t); aviso("Resumen copiado ✓", "bien"); }
+    catch { hoja('<h2>Resumen</h2><textarea style="width:100%;height:50vh">' + esc(t) + '</textarea><button class="btn lleno claro" data-cerrar>Cerrar</button>'); }
+  };
+  $("#inv-csv").onclick = () => {
+    const qq = v => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
+    const filas = [["Producto", "Área", "Origen", "Categoría", "Precio", "Subidas", "Vendidas", "Apartadas", "Quedan", "Valor en existencia", "Vendido (lista)", "Estado"]]
+      .concat(items.map(p => [p.titulo, esProductoLocal(p) ? "LOCAL" : "Bodega", p.origen || "", p.categoria || "", n(p.precio).toFixed(2), n(p.cantidad), n(p.vendidos), apart(p), n(p.disponible),
+        (n(p.disponible) * n(p.precio)).toFixed(2), (n(p.vendidos) * n(p.precio)).toFixed(2), p.estado]));
+    filas.push(["TOTAL", "", "", "", "", T.ini, T.ve, T.ap, T.ex, T.valEx.toFixed(2), T.valVe.toFixed(2), ""]);
+    const el = document.createElement("a");
+    el.href = URL.createObjectURL(new Blob(["\ufeff" + filas.map(f => f.map(qq).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
+    el.download = "Inventario-IZMA-" + new Date().toISOString().slice(0, 10) + ".csv";
+    document.body.appendChild(el); el.click(); setTimeout(() => { URL.revokeObjectURL(el.href); el.remove(); }, 1000);
+  };
+};
 VISTAS.productos = async () => {
   const arch = !!E.datos.verArchivados;
   const d = await rpc("admin_productos", { p_token: E.token, p_busqueda: E.busqueda, p_archivados: arch });
