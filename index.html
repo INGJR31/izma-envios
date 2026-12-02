@@ -5346,7 +5346,7 @@ VISTAS.pagos = async () => {
       const pin = await pedirPin("rechazar este depósito");
       if (!pin) return;
       await rpc("admin_resolver_abono", { p_token: E.token, p_abono: b.dataset.rechazarAbono,
-        p_accion: "rechazado", p_nota: motivo, p_pin_hash: pin });
+        p_accion: "rechazado", p_monto: 0, p_nota: motivo, p_pin_hash: pin });
       aviso("Depósito rechazado");
       pintar();
     } catch (err) { aviso(err.message, "mal"); }
