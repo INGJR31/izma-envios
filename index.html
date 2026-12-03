@@ -79,7 +79,10 @@ button{cursor:pointer}
 .mapa path[data-sel="1"]{stroke:var(--tinta);stroke-width:2}
 .escala{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--tinta-3);margin-top:10px;flex-wrap:wrap}
 .escala i{width:24px;height:10px;border-radius:2px;display:block}
-.quien{margin-left:auto;text-align:right;font-size:12px;color:#9AA3A7;line-height:1.3}
+.quien{margin-left:auto;text-align:right;font-size:12px;color:#9AA3A7;line-height:1.3;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.quien b{overflow:hidden;text-overflow:ellipsis}
+.quien .bolsa{display:table;margin-left:auto}
+#act-btn{margin-right:-6px}
 .quien b{display:block;color:#fff;font-size:13px}
 .quien .bolsa{display:inline-block;margin-top:3px;background:rgba(255,255,255,.14);padding:1px 8px;border-radius:999px;color:#fff;font-weight:600}
 .quien .bolsa.deuda{background:var(--sello)}
@@ -470,6 +473,13 @@ html[data-vprod="lista"] .grupo-venta .pieza{border-top:0;border-left:5px solid 
 .tema-sel{display:flex;gap:6px}
 .tema-sel button{flex:1;border:1px solid var(--linea);background:var(--campo);color:var(--tinta);padding:10px 8px;border-radius:10px;font-weight:600}
 .tema-sel button[aria-pressed="true"]{border-color:var(--verde);box-shadow:0 0 0 2px var(--verde) inset;background:var(--verde-claro);color:var(--verde)}
+#barra-guardar{position:fixed;left:0;right:0;bottom:0;z-index:9000;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:#FFF4DB;color:#5c4400;border-top:2px solid #E0B040;box-shadow:0 -4px 14px rgba(0,0,0,.18);font-weight:600;font-size:14px}
+html[data-tema="oscuro"] #barra-guardar{background:#3a2f12;color:#FFE3A1;border-top-color:#8a6a1c}
+body:has(#barra-guardar) #vista{padding-bottom:90px}
+.btn.pend{outline:2px dashed #E0B040;outline-offset:2px}
+#act-btn.girando{animation:girar .8s linear infinite}
+@keyframes girar{to{transform:rotate(360deg)}}
 .tema-btn{border:1px solid rgba(255,255,255,.22);background:transparent;color:#fff;width:36px;height:36px;border-radius:50%;font-size:17px;flex:none;padding:0}
 .con-fila{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--linea)}
 .con-fila:last-child{border-bottom:0}
@@ -570,6 +580,7 @@ html[data-tema="oscuro"] .gps-tag{background:#172554;color:#93C5FD}
     <div class="tope-fila">
       <div class="marca-logo" role="img" aria-label="IZMA ENVÍOS"></div>
       <div class="quien" id="quien"></div>
+      <button class="tema-btn" id="act-btn" type="button" aria-label="Actualizar" title="Actualizar (traer lo último del servidor)">🔄</button>
       <button class="tema-btn" id="tema-btn" type="button" aria-label="Cambiar tema claro / oscuro" title="Tema claro / oscuro">🌙</button>
     </div>
     <div class="tope-fila" style="padding-top:0">
@@ -655,6 +666,7 @@ window.addEventListener("popstate", ev => {
   }
   if (st.izma && st.t === "v" && st.v && VISTAS[st.v] && vistasPermitidas().includes(st.v)) {
     if (st.v === E.vista) { history.back(); return; }        // entrada repetida: seguir hacia atrás
+    if (!salirSinGuardar()) { histPoner({ t: "v", v: E.vista }); return; }   // tiene cambios sin guardar
     E.vista = st.v; pintarNav(); pintar(typeof st.y === "number" ? st.y : 0);
     return;
   }
@@ -783,6 +795,7 @@ function aplicarTema(t) {
 }
 document.addEventListener("click", e => {
   if (e.target.closest("#tema-btn")) { aplicarTema(temaEsOscuro() ? "claro" : "oscuro"); return; }
+  if (e.target.closest("#act-btn")) { actualizarTodo(); return; }
   const t = e.target.closest("[data-tema-pon]");
   if (t) aplicarTema(t.dataset.temaPon);
 });
@@ -2525,6 +2538,26 @@ const LOCAL = {
     guardarBD();
     return { ok: true };
   },
+  admin_permisos_vend({ p_token }) {
+    exige(p_token, ["admin"]);
+    return { ok: true, items: Object.assign({}, BD.vend_permisos || {}) };
+  },
+  admin_guardar_permisos_vend({ p_token, p_permisos }) {
+    exige(p_token, ["admin"]);
+    BD.vend_permisos = BD.vend_permisos || {};
+    Object.entries(p_permisos || {}).forEach(([id, p]) => {
+      if (!BD.usuarios.some(u => u.id === id && u.rol === "vendedor")) return;
+      BD.vend_permisos[id] = { bodega: !!p.bodega, local: !!p.local, subir: p.subir !== false, pedir: !!p.pedir };
+    });
+    guardarBD();
+    return LOCAL.admin_permisos_vend({ p_token });
+  },
+  mis_permisos_vend({ p_token }) {
+    const s = BD.sesiones.find(x => x.token === p_token);
+    const u = s && BD.usuarios.find(x => x.id === s.usuario_id);
+    if (!u) return { ok: false, motivo: "SESION_INVALIDA" };
+    return { ok: true, rol: u.rol, estado: u.estado, tipo_cliente: u.tipo_cliente || null, permisos: (BD.vend_permisos || {})[u.id] || null };
+  },
   marcar_vendedora_local({ p_token, p_id, p_on }) {
     exige(p_token, ["admin"]);
     const u = BD.usuarios.find(x => x.id === p_id && x.rol === "vendedor");
@@ -2798,7 +2831,8 @@ function salirLocal() {
   almacen.del("izma_token");
   almacen.del("izma_bio");   // al salir, se quita el desbloqueo por huella de este aparato
   try { E.forzandoPin = false; if ($("#capa") && $("#capa").classList.contains("abierta")) cerrarHoja(); } catch { }
-  E.token = ""; E.yo = null; E.pendientes = 0; E.datos = {}; E.chat = null; E.vivo = null; E._pintada = null;
+  E.token = ""; E.yo = null; E.pendientes = 0; E.datos = {}; E.chat = null; E.vivo = null; E._pintada = null; E.permVend = null;
+  try { barraGuardar(null); } catch { }
   if ($("#aviso-perfil")) $("#aviso-perfil").innerHTML = "";
   $("#app").hidden = true;
   $("#acceso").style.display = "flex";
@@ -3111,7 +3145,114 @@ const MENUS = {
 /* ===== Permisos de cada vendedor (los decide el admin en Equipo) ===== */
 const PERM_VEND_DEF = { bodega: false, local: false, subir: true, pedir: false };
 const PERM_VEND_TXT = [["bodega", "🛍️ Ve Bodega"], ["local", "🏪 Ve LOCAL"], ["subir", "⬆️ Sube inventario"], ["pedir", "📝 Pide productos"]];
-function permisosVend(id) { const m = (E.config && E.config.vend_permisos) || {}; return Object.assign({}, PERM_VEND_DEF, m[id] || {}); }
+function permisosVend(id) {
+  const m = (E.config && E.config.vend_permisos) || {};
+  return Object.assign({}, PERM_VEND_DEF, m[id] || {}, (E.permVend || {})[id] || {});
+}
+function faltaFuncion(err) { return /Could not find the function|schema cache|todav[ií]a no existe en modo demo|PGRST202/i.test(String(err && err.message || err)); }
+const mismosPerm = (a, b) => PERM_VEND_TXT.every(([k]) => !!(a || {})[k] === !!(b || {})[k]);
+/* Admin: lee los permisos guardados en el servidor */
+async function cargarPermisosVend() {
+  try { const r = await rpc("admin_permisos_vend", { p_token: E.token }); if (r && r.ok) E.permVend = r.items || {}; }
+  catch (err) { if (!faltaFuncion(err)) throw err; }
+}
+/* Admin: guarda permisos y COMPRUEBA en el servidor que quedaron. cambios = { id: {bodega, local, subir, pedir} } */
+async function guardarPermisosVend(cambios) {
+  const ids = Object.keys(cambios);
+  if (!ids.length) return;
+  let guardado = null, tabla = true;
+  try {
+    const r = await rpc("admin_guardar_permisos_vend", { p_token: E.token, p_permisos: cambios });
+    if (!r || r.ok === false) throw new Error((r && r.motivo) || "No se pudo guardar");
+    guardado = r.items || {}; E.permVend = guardado;
+  } catch (err) { if (!faltaFuncion(err)) throw err; tabla = false; }
+  // Copia también en Ajustes (para las apps que aún no se actualizan)
+  const todos = Object.assign({}, (E.config && E.config.vend_permisos) || {});
+  ids.forEach(id => todos[id] = Object.assign({}, PERM_VEND_DEF, cambios[id]));
+  try {
+    const r3 = await rpc("admin_guardar_config", { p_token: E.token, p_datos: { vend_permisos: todos } });
+    if (r3 && r3.ok !== false) { E.config = (r3 && r3.config) || E.config; }
+    else if (!tabla) throw new Error((r3 && r3.motivo) || "No se pudo guardar");
+  } catch (err) { if (!tabla) throw err; }
+  if (!tabla) {   // sin la tabla nueva: se comprueba leyendo de nuevo los ajustes del servidor
+    const s = await rpc("sesion", { p_token: E.token });
+    if (s && s.config) E.config = s.config;
+    guardado = (s && s.config && s.config.vend_permisos) || {};
+  }
+  const mal = ids.filter(id => !mismosPerm(Object.assign({}, PERM_VEND_DEF, guardado[id] || {}), cambios[id]));
+  if (mal.length) throw new Error("El servidor NO guardó los permisos. Corre permisos_vendedores.sql en Supabase y vuelve a intentar.");
+}
+/* Vendedor: revisa sus permisos en el servidor (cada 10 s). Si cambiaron, se actualiza su menú al momento. */
+async function revisarMisPermisos(callado) {
+  if (!E.yo || E.yo.rol !== "vendedor" || !E.token) return;
+  const antes = JSON.stringify([yoSoyPosLocal(), permisosVend(E.yo.id)]);
+  try {
+    let r = null;
+    try { r = await rpc("mis_permisos_vend", { p_token: E.token }); }
+    catch (err) { if (!faltaFuncion(err)) throw err; }
+    if (r) {
+      if (r.ok === false) {
+        if (!E.previendo && /SESION/i.test(r.motivo || "")) { salirLocal(); aviso("Tu sesión terminó. Entra otra vez.", "mal"); }
+        return;
+      }
+      if (!E.previendo && r.estado && r.estado !== "activo") { salirLocal(); aviso("Tu cuenta fue " + r.estado + " por administración.", "mal"); return; }
+      E.yo.tipo_cliente = r.tipo_cliente;
+      E.permVend = r.permisos ? { [E.yo.id]: r.permisos } : null;
+    } else {
+      const s = await rpc("sesion", { p_token: E.token });
+      if (!s || !s.ok) { if (!E.previendo) { salirLocal(); aviso("Tu sesión terminó. Entra otra vez.", "mal"); } return; }
+      E.config = s.config || E.config; if (s.usuario) E.yo = s.usuario;
+    }
+  } catch { return; }
+  if (callado || JSON.stringify([yoSoyPosLocal(), permisosVend(E.yo.id)]) === antes) return;
+  aviso("🔄 Administración actualizó tus permisos", "bien");
+  pintarNav();
+  if (!vistasPermitidas().includes(E.vista)) { E.vista = vistaInicio(); pintarNav(); pintar(); }
+}
+setInterval(() => { if (document.visibilityState === "visible" && E.yo && E.yo.rol === "vendedor") revisarMisPermisos(false); }, 10000);
+
+/* ===== Cambios sin guardar: barra con 💾 Guardar y aviso antes de salir ===== */
+function barraGuardar(texto, guardar, deshacer) {
+  let b = document.getElementById("barra-guardar");
+  if (!texto) { if (b) b.remove(); E.sinGuardar = null; return; }
+  E.sinGuardar = { guardar, deshacer, vista: E.vista };
+  if (!b) { b = document.createElement("div"); b.id = "barra-guardar"; document.body.appendChild(b); }
+  b.innerHTML = '<span>⚠ ' + texto + '</span><div class="fila" style="gap:6px;flex-wrap:nowrap">' +
+    (deshacer ? '<button type="button" class="btn chico claro" id="bg-deshacer">Deshacer</button>' : "") +
+    '<button type="button" class="btn chico lleno verde" id="bg-guardar">💾 Guardar cambios</button></div>';
+  b.querySelector("#bg-guardar").onclick = async ev => {
+    const bt = ev.currentTarget; bt.disabled = true; bt.textContent = "Guardando…";
+    try { await guardar(); }
+    catch (err) { aviso(err.message, "mal"); }
+    finally { if (bt.isConnected) { bt.disabled = false; bt.textContent = "💾 Guardar cambios"; } }
+  };
+  if (deshacer) b.querySelector("#bg-deshacer").onclick = () => { barraGuardar(null); deshacer(); };
+}
+function salirSinGuardar() {
+  if (!E.sinGuardar) return true;
+  if (!confirm("Tienes cambios SIN GUARDAR.\n\nAceptar = salir y perderlos\nCancelar = quedarme para guardarlos")) return false;
+  const d = E.sinGuardar.deshacer; barraGuardar(null); if (d) try { d(true); } catch { }
+  return true;
+}
+/* 🔄 Actualizar: trae lo último del servidor (ajustes, permisos, datos) y vuelve a pintar */
+async function actualizarTodo() {
+  if (!E.yo || !E.token) { location.reload(); return; }
+  if (!salirSinGuardar()) return;
+  const b = document.getElementById("act-btn"); if (b) b.classList.add("girando");
+  try {
+    const s = await rpc("sesion", { p_token: E.token });
+    if (!s || !s.ok) { salirLocal(); aviso("Tu sesión terminó. Entra otra vez.", "mal"); return; }
+    const tipo = E.yo.tipo_cliente;
+    E.yo = Object.assign({}, E.yo, s.usuario); E.config = s.config || E.config;
+    if (E.yo.rol === "vendedor") { E.yo.tipo_cliente = s.usuario && "tipo_cliente" in s.usuario ? s.usuario.tipo_cliente : tipo; await revisarMisPermisos(true); }
+    if (E.yo.rol === "admin") await cargarPermisosVend();
+    if (!vistasPermitidas().includes(E.vista)) E.vista = vistaInicio();
+    E._pintada = null; pintarNav(); await pintar();
+    aviso("✅ Actualizado · " + new Date().toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" }), "bien");
+  } catch (err) { aviso("No se pudo actualizar: " + err.message, "mal"); }
+  finally { if (b) b.classList.remove("girando"); }
+}
+window.addEventListener("beforeunload", e => { if (E.sinGuardar) { e.preventDefault(); e.returnValue = ""; } });
 function vendPide() { return !!(E.yo && E.yo.rol === "vendedor" && !yoSoyPosLocal() && permisosVend(E.yo.id).pedir); }
 function menuDe() {
   if (!E.yo) return [];
@@ -3179,6 +3320,7 @@ document.addEventListener("click", async e => {
   if (img) verImagen(img.dataset.ver);
 });
 function ir(vista) {
+  if (vista !== E.vista && !salirSinGuardar()) return;
   if (vista !== E.vista && E.yo) {
     histCambiar({ y: window.scrollY });                // recordar dónde ibas en esta pantalla
     histPoner({ t: "v", v: vista });
@@ -3275,16 +3417,13 @@ function abrirEditarUsuario(u) {
           if (r2 && r2.ok === false) throw new Error(r2.motivo);
         }
         if (!local) {
-          const todos = Object.assign({}, (E.config && E.config.vend_permisos) || {});
           const pv = permisosVend(u.id);
           $$("[data-ed-perm]").forEach(c => pv[c.dataset.edPerm] = c.checked);
-          todos[u.id] = pv;
-          const r3 = await rpc("admin_guardar_config", { p_token: E.token, p_datos: { vend_permisos: todos } });
-          if (r3 && r3.ok === false) throw new Error(r3.motivo);
-          E.config = (r3 && r3.config) || E.config; if (!E.config.vend_permisos) E.config.vend_permisos = todos;
+          await guardarPermisosVend({ [u.id]: pv });
+          if (E.permPend) delete E.permPend[u.id];
         }
       }
-      cerrarHoja(); aviso("Datos actualizados", "bien"); pintar();
+      cerrarHoja(); aviso("✅ Cambios guardados" + ($("#ed-donde") ? ". Al vendedor se le actualiza solo." : ""), "bien"); pintar();
     } catch (err) { aviso(err.message, "mal"); }
   };
 }
@@ -3309,6 +3448,7 @@ function arrancarApp() {
   $("#acceso").style.display = "none";
   $("#app").hidden = false;
   $("#cinta-demo").hidden = !MODO_DEMO;
+  E.permVend = null; barraGuardar(null);
   E.vista = vistaInicio();
   E._pintada = null;
   // Regresar a donde iba (si el celular recargó la página)
@@ -3321,7 +3461,9 @@ function arrancarApp() {
   // El cliente: primero se revisa su perfil y sus términos, luego se pinta (así no se brinca el bloqueo)
   try { history.replaceState({ izma: 1, t: "raiz" }, ""); history.pushState({ izma: 1, t: "v", v: E.vista }, ""); } catch { }
   _hojaEnHist = false;
-  (esCli ? refrescarPerfil() : Promise.resolve()).then(() => {
+  (esCli ? refrescarPerfil() : E.yo.rol === "vendedor" ? revisarMisPermisos(true) : Promise.resolve()).then(() => {
+    if (!vistasPermitidas().includes(E.vista)) { E.vista = vistaInicio(); yLugar = undefined; }
+    pintarNav();
     pintar(yLugar);
     iniciarLatido();
     if (esCli && !terminosPendientes()) setTimeout(gpsInvitar, 1500);
@@ -3356,9 +3498,17 @@ window.addEventListener("scroll", () => {
   _tGuardar = setTimeout(guardarLugar, 400);
 }, { passive: true });
 
+/* El chat ocupa justo el alto que queda en la pantalla (así la caja de escribir nunca se sale) */
+function ajustarChat() {
+  const c = document.querySelector(".chat-caja"); if (!c) return;
+  const top = c.getBoundingClientRect().top + window.scrollY;
+  c.style.height = Math.max(380, Math.floor(window.innerHeight - top - 8)) + "px";
+}
+window.addEventListener("resize", () => ajustarChat());
 async function pintar(irAY) {
+  if (E.sinGuardar && E.sinGuardar.vista !== E.vista) { const d = E.sinGuardar.deshacer; barraGuardar(null); if (d) try { d(true); } catch { } }
   // vendedor: solo las pantallas que el admin le dio
-  if (E.yo && E.yo.rol === "vendedor" && !yoSoyPosLocal() && !vistasPermitidas().includes(E.vista)) { E.vista = vistaInicio(); pintarNav(); }
+  if (E.yo && E.yo.rol === "vendedor" && !vistasPermitidas().includes(E.vista)) { E.vista = vistaInicio(); pintarNav(); }
   const v = $("#vista");
   const mismo = E._pintada === E.vista;
   const y = window.scrollY;
@@ -3374,6 +3524,7 @@ async function pintar(irAY) {
   pintarAvisoPerfil();
   pintarAtras();
   ponerVerComo();
+  ajustarChat();
   if (typeof irAY === "number") window.scrollTo(0, irAY);
   else if (mismo) window.scrollTo(0, y);
   else window.scrollTo(0, 0);
@@ -4064,13 +4215,17 @@ VISTAS.tienda_local = async () => {
           '<button class="btn kraft chico" id="tl-crear-vend">+ Alta vendedora</button></div>' +
         '<p class="tenue" style="margin:4px 0 8px">Solo venden en esta tienda: no ven la bodega, no suben mercancía ni cambian precios.</p>' +
         (vendedoras.length ? vendedoras.map(v => '<div class="renglon"><div class="crece"><b>' + esc(v.nombre) + "</b>" +
+          (v.estado && v.estado !== "activo" ? ' <span class="sello rojo">' + esc(v.estado) + "</span>" : "") +
           '<div class="tenue">' + esc(v.usuario) + (v.telefono ? " · " + esc(v.telefono) : "") + " · " +
             (v.ultimo_acceso ? "entró " + fecha(v.ultimo_acceso) : "nunca ha entrado") + "</div></div>" +
           '<div class="fila envolver" style="justify-content:flex-end">' +
             (E.yo && E.yo.rol === "admin" ? '<button class="btn claro chico" data-vercomo="' + v.id + '" data-comorol="vendedora">👁 Ver como vendedora</button>' : "") +
             '<button class="btn claro chico" data-vend-editar="' + v.id + '">Editar</button>' +
             '<button class="btn claro chico" data-vend-pin="' + v.id + '" data-usuario="' + esc(v.usuario) + '">Reiniciar PIN</button>' +
-            '<button class="btn claro chico peligro" data-vend-quita="' + v.id + '" data-nombre="' + esc(v.nombre) + '">Pasar a Bodega</button></div></div>').join("")
+            '<button class="btn claro chico" data-vend-quita="' + v.id + '" data-nombre="' + esc(v.nombre) + '">Pasar a Bodega</button>' +
+            '<button class="btn claro chico" data-vend-estado="' + v.id + '" data-valor="' + (v.estado === "activo" ? "suspendido" : "activo") + '" data-nombre="' + esc(v.nombre) + '">' +
+              (v.estado === "activo" ? "Suspender" : "Reactivar") + "</button>" +
+            '<button class="btn claro chico peligro" data-vend-elim="' + v.id + '" data-nombre="' + esc(v.nombre) + '" data-usuario="' + esc(v.usuario) + '" data-saldo="' + (v.saldo || 0) + '">Eliminar</button></div></div>').join("")
           : '<p class="tenue" style="margin:0">Aún no hay vendedoras. Toca “Alta vendedora”.</p>') + "</div>"
       : '<div class="tarjeta"><h2>Ventas de hoy · ' + delDia.length + "</h2>" +
         (delDia.length ? delDia.map(ventaRow).join("") : '<p class="tenue" style="margin:0">Hoy no hay ventas todavía.</p>') + "</div>");
@@ -4083,6 +4238,16 @@ VISTAS.tienda_local = async () => {
     if (v) abrirEditarUsuario(v);
   });
   if ($("#tl-crear-vend")) $("#tl-crear-vend").onclick = () => crearVendedoraLocal();
+  $$("[data-vend-elim]").forEach(b => b.onclick = () => eliminarUsuario({ eliminar: b.dataset.vendElim, nombre: b.dataset.nombre, usuario: b.dataset.usuario, saldo: b.dataset.saldo }));
+  $$("[data-vend-estado]").forEach(b => b.onclick = async () => {
+    const val = b.dataset.valor;
+    if (val === "suspendido" && !confirm("¿Suspender a " + b.dataset.nombre + "? No podrá entrar hasta que la reactives.")) return;
+    try {
+      const r = await rpc("admin_editar_usuario", { p_token: E.token, p_id: b.dataset.vendEstado, p_datos: { estado: val } });
+      if (r && r.ok === false) throw new Error(r.motivo);
+      aviso(b.dataset.nombre + (val === "activo" ? " reactivada" : " suspendida. Su app se cierra sola."), "bien"); pintar();
+    } catch (err) { aviso(err.message, "mal"); }
+  });
   $$("[data-vend-quita]").forEach(b => b.onclick = async () => {
     if (!confirm("¿Pasar a " + b.dataset.nombre + " a vendedor de BODEGA? Su cuenta se conserva; deja de ser punto de venta del local y aparece en Equipo, donde le das sus permisos.")) return;
     try {
@@ -5895,6 +6060,7 @@ async function pantallaUsuarios(area) {
   const mapa = (!esEquipo && filtro === "cliente") ? await rpc("admin_mapa", { p_token: E.token }) : null;
   let solV = null;
   if (esEquipo) { try { const r = await rpc("admin_solicitudes_vend", { p_token: E.token, p_estado: "" }); if (r && r.ok) solV = r.items || []; } catch { } }
+  if (esEquipo) await cargarPermisosVend();
   const edoFiltro = E.datos.estadoMapa || "";
   // Verificación de perfiles (✈️)
   let verif = null;
@@ -5972,11 +6138,13 @@ async function pantallaUsuarios(area) {
                 esc(ESPACIO_LOCAL().toUpperCase()) + (esVendLocalU(u) ? " · ON ✓" : " · OFF") + "</button>"
               : "");
             const perm = u.rol === "vendedor" && !esVendLocalU(u) ? (() => {
-              const pv = permisosVend(u.id);
+              const pv = permisosVend(u.id), pend = (E.permPend || {})[u.id] || {};
               return '<div class="linea-arriba"><b style="font-size:13px">Permisos de ' + esc(String(u.nombre || "").split(" ")[0]) + ":</b>" +
-                '<div class="fila envolver" style="margin-top:6px">' + PERM_VEND_TXT.map(([k, t]) =>
-                  '<button class="btn ' + (pv[k] ? "verde" : "claro") + ' chico" data-vperm="' + u.id + '" data-k="' + k + '" data-nombre="' + esc(u.nombre) + '">' +
-                    t + (pv[k] ? " · ON ✓" : " · OFF") + "</button>").join("") + "</div></div>";
+                ' <span class="tenue" style="font-size:12px">toca para prender/apagar y luego 💾 Guardar</span>' +
+                '<div class="fila envolver" style="margin-top:6px">' + PERM_VEND_TXT.map(([k, t]) => {
+                  const on = k in pend ? pend[k] : pv[k];
+                  return '<button class="btn ' + (on ? "verde" : "claro") + ' chico' + (k in pend ? " pend" : "") + '" data-vperm="' + u.id + '" data-k="' + k + '" data-t="' + esc(t) + '">' +
+                    t + (on ? " · ON ✓" : " · OFF") + (k in pend ? " · sin guardar" : "") + "</button>"; }).join("") + "</div></div>";
             })() : "";
             return perm + '<div class="fila envolver linea-arriba">' + bPos + bEditar + bPin + bEstado + bElim + "</div>";
           }
@@ -6019,21 +6187,32 @@ async function pantallaUsuarios(area) {
 
   if (mapa) enlazarMapa(mapa);
   if ($("#solo-inc")) $("#solo-inc").onclick = () => { E.datos.soloIncompletos = !E.datos.soloIncompletos; pintar(); };
-  $$("[data-vperm]").forEach(b => b.onclick = async () => {
-    const id = b.dataset.vperm, k = b.dataset.k;
-    const todos = Object.assign({}, (E.config && E.config.vend_permisos) || {});
-    const pv = permisosVend(id); pv[k] = !pv[k];
-    todos[id] = pv;
-    b.disabled = true;
-    try {
-      const r = await rpc("admin_guardar_config", { p_token: E.token, p_datos: { vend_permisos: todos } });
-      if (!r.ok) throw new Error(r.motivo);
-      E.config = r.config || E.config;
-      if (!E.config.vend_permisos) E.config.vend_permisos = todos;
-      aviso(b.dataset.nombre + ": " + (PERM_VEND_TXT.find(x => x[0] === k) || [k, k])[1] + (pv[k] ? " · activado" : " · desactivado") +
-        ". Lo verá al volver a entrar.", "bien");
+  // Permisos: se marcan aquí y se guardan TODOS con 💾 (se comprueba en el servidor)
+  const nPend = () => Object.values(E.permPend || {}).reduce((n, o) => n + Object.keys(o).length, 0);
+  const pintarBarraPerm = () => {
+    const n = nPend();
+    if (!n) { barraGuardar(null); return; }
+    barraGuardar(n + (n === 1 ? " cambio de permisos sin guardar" : " cambios de permisos sin guardar"), async () => {
+      const cambios = {};
+      Object.keys(E.permPend || {}).forEach(id => { cambios[id] = Object.assign(permisosVend(id), E.permPend[id]); });
+      await guardarPermisosVend(cambios);
+      E.permPend = {}; barraGuardar(null);
+      aviso("✅ Permisos guardados y comprobados en el servidor. Al vendedor se le actualiza solo (en menos de 10 segundos).", "bien");
       pintar();
-    } catch (err) { aviso(err.message, "mal"); b.disabled = false; }
+    }, silencioso => { E.permPend = {}; if (!silencioso) pintar(); });
+  };
+  pintarBarraPerm();
+  $$("[data-vperm]").forEach(b => b.onclick = () => {
+    const id = b.dataset.vperm, k = b.dataset.k;
+    E.permPend = E.permPend || {};
+    const pend = E.permPend[id] = E.permPend[id] || {};
+    const guardado = !!permisosVend(id)[k];
+    const nuevo = !(k in pend ? pend[k] : guardado);
+    if (nuevo === guardado) delete pend[k]; else pend[k] = nuevo;
+    if (!Object.keys(pend).length) delete E.permPend[id];
+    b.className = "btn " + (nuevo ? "verde" : "claro") + " chico" + (k in pend ? " pend" : "");
+    b.textContent = b.dataset.t + (nuevo ? " · ON ✓" : " · OFF") + (k in pend ? " · sin guardar" : "");
+    pintarBarraPerm();
   });
   $$("[data-local]").forEach(b => b.onclick = async () => {
     const id = b.dataset.local;
@@ -7162,48 +7341,57 @@ VISTAS.ajustes = async () => {
     '<div class="tarjeta"><h2>Espacios o tiendas</h2>' +
       '<p class="tenue" style="margin-top:0">Escribe un espacio por renglón. Son las tiendas donde se guarda la mercancía; aparecen al subir productos y como filtro en Productos.</p>' +
       '<label class="campo"><span>Tus espacios</span><textarea id="c-espacios" rows="4" placeholder="Bodega&#10;Local&#10;Tienda 1&#10;Tienda 2">' + esc(ESPACIOS_LISTA().join("\n")) + "</textarea></label>" +
-      '<button class="btn lleno verde" id="c-esp-guardar">Guardar espacios</button></div>' +
+      '<button class="btn lleno verde" id="c-esp-guardar">💾 Guardar</button></div>' +
     '<div class="tarjeta"><h2>Contacto y avisos</h2>' +
       '<label class="campo"><span>WhatsApp de pedidos</span><input id="c-wa" value="' + esc(c.whatsapp_pedidos || "") + '" placeholder="52664…"></label>' +
       '<label class="campo"><span>Aviso en la bodega (lo ven los clientes)</span><textarea id="c-aviso">' + esc(c.aviso || "") + "</textarea></label>" +
-      '<button class="btn lleno" id="c-guardar">Guardar ajustes</button></div>' +
+      '<button class="btn lleno" id="c-guardar">💾 Guardar ajustes</button></div>' +
     (MODO_DEMO ? '<div class="tarjeta"><h2>Datos de prueba</h2>' +
       '<p class="tenue" style="margin-top:0">Estás en modo demostración: todo vive en este navegador.</p>' +
       '<button class="btn rojo" id="c-reset">Reiniciar datos de prueba</button></div>' : "");
 
-  $("#c-guardar").onclick = async () => {
-    try {
-      const r = await rpc("admin_guardar_config", {
-        p_token: E.token,
-        p_datos: {
-          minutos_apartado: parseInt($("#c-min").value || "3", 10),
-          tope_transferencia: Number($("#c-tope").value || 499),
-          retiro_min: Number($("#c-rmin").value || 500),
-          retiro_max: Number($("#c-rmax").value || 6000),
-          retiro_multiplo: Number($("#c-rmul").value || 50),
-          banco_retiro: $("#c-rbanco").value,
-          banco_nombre: $("#c-banco").value, banco_beneficiario: $("#c-benef").value,
-          banco_clabe: $("#c-clabe").value, banco_tarjeta: $("#c-tarjeta").value,
-          whatsapp_pedidos: $("#c-wa").value, aviso: $("#c-aviso").value
-        }
-      });
-      if (!r.ok) throw new Error(r.motivo);
-      E.config = r.config;
-      aviso("Ajustes guardados", "bien");
-    } catch (err) { aviso(err.message, "mal"); }
+  // Un solo guardado para todo Ajustes, y se COMPRUEBA en el servidor
+  const datosAjustes = () => {
+    const lista = $("#c-espacios").value.split("\n").map(x => x.trim()).filter(Boolean);
+    const vistos = new Set(), espacios = [];
+    lista.forEach(x => { const k = x.toLowerCase(); if (!vistos.has(k)) { vistos.add(k); espacios.push(x); } });
+    if (!espacios.length) throw new Error("Deja al menos un espacio");
+    return {
+      minutos_apartado: parseInt($("#c-min").value || "3", 10),
+      tope_transferencia: Number($("#c-tope").value || 499),
+      retiro_min: Number($("#c-rmin").value || 500),
+      retiro_max: Number($("#c-rmax").value || 6000),
+      retiro_multiplo: Number($("#c-rmul").value || 50),
+      banco_retiro: $("#c-rbanco").value,
+      banco_nombre: $("#c-banco").value, banco_beneficiario: $("#c-benef").value,
+      banco_clabe: $("#c-clabe").value, banco_tarjeta: $("#c-tarjeta").value,
+      whatsapp_pedidos: $("#c-wa").value, aviso: $("#c-aviso").value, espacios
+    };
   };
-  $("#c-esp-guardar").onclick = async () => {
-    const lista = $("#c-espacios").value.split("\n").map(s => s.trim()).filter(Boolean);
-    const vistos = new Set(); const limpia = [];
-    lista.forEach(x => { const k = x.toLowerCase(); if (!vistos.has(k)) { vistos.add(k); limpia.push(x); } });
-    if (!limpia.length) return aviso("Deja al menos un espacio", "mal");
-    try {
-      const r = await rpc("admin_guardar_config", { p_token: E.token, p_datos: { espacios: limpia } });
-      if (!r.ok) throw new Error(r.motivo);
-      E.config = r.config;
-      if (!Array.isArray(E.config.espacios)) E.config.espacios = limpia;
-      aviso("Espacios guardados", "bien");
-    } catch (err) { aviso(err.message, "mal"); }
+  const guardarAjustes = async () => {
+    const datos = datosAjustes();
+    const r = await rpc("admin_guardar_config", { p_token: E.token, p_datos: datos });
+    if (!r || r.ok === false) throw new Error((r && r.motivo) || "No se pudo guardar");
+    // Comprobar: se vuelve a leer del servidor
+    const sv = await rpc("sesion", { p_token: E.token });
+    const cf = (sv && sv.config) || (r && r.config) || {};
+    const igual = (x, y) => typeof x === "number" || typeof y === "number" ? Number(x) === Number(y) : JSON.stringify(x ?? "") === JSON.stringify(y ?? "");
+    const mal = Object.keys(datos).filter(k => k in cf && !igual(cf[k], datos[k]));
+    E.config = Object.assign({}, cf);
+    if (!Array.isArray(E.config.espacios)) E.config.espacios = datos.espacios;
+    if (mal.length) throw new Error("El servidor no guardó: " + mal.join(", ") + ". Intenta otra vez.");
+    barraGuardar(null);
+    aviso("✅ Ajustes guardados y comprobados en el servidor", "bien");
+  };
+  const botonGuardar = async ev => {
+    const bt = ev.currentTarget; bt.disabled = true;
+    try { await guardarAjustes(); } catch (err) { aviso(err.message, "mal"); } finally { bt.disabled = false; }
+  };
+  $("#c-guardar").onclick = botonGuardar;
+  $("#c-esp-guardar").onclick = botonGuardar;
+  $("#vista").oninput = ev => {
+    if (E.vista !== "ajustes" || !ev.target.closest("input, textarea, select")) return;
+    barraGuardar("Cambios en Ajustes sin guardar", guardarAjustes, silencioso => { if (!silencioso) pintar(); });
   };
   if ($("#c-reset")) $("#c-reset").onclick = async () => {
     if (!confirm("¿Borrar todos los datos de prueba y volver a empezar?")) return;
